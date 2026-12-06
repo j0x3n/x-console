@@ -26,6 +26,7 @@ const (
 	snippetBytes   = 2048
 	notifyWindow   = 10 * time.Minute // 只推这么久以内收到的
 	notifyGroup    = 3                // 一次来了超过这么多封就合成一条
+	maxIdleSpinGap = 5 * time.Minute
 )
 
 // accountState is the live connection state shown in GET /mail/accounts.
@@ -36,21 +37,43 @@ type accountState struct {
 }
 
 type worker struct {
-	id     int64
-	poke   chan struct{} // sync now: new mail, flag changes, or the sync button
-	cancel context.CancelFunc
-	done   chan struct{}
-	repair atomic.Bool
+	id       int64
+	userPoke chan struct{} // sync now: queued job or the sync button
+	imapWake chan struct{} // unilateral data from IMAP server during IDLE
+	idling   atomic.Bool
+	cancel   context.CancelFunc
+	done     chan struct{}
+	repair   atomic.Bool
 
 	mu   sync.Mutex
 	live bool   // B217: 连着，能收请求
 	jobs []*job // 等这条连接去改邮箱的请求
 }
 
-func (w *worker) wake() {
+func (w *worker) wakeUser() {
 	select {
-	case w.poke <- struct{}{}:
+	case w.userPoke <- struct{}{}:
 	default:
+	}
+}
+
+func (w *worker) wakeIMAP() {
+	if !w.idling.Load() {
+		return
+	}
+	select {
+	case w.imapWake <- struct{}{}:
+	default:
+	}
+}
+
+func (w *worker) drainIMAPWake() {
+	for {
+		select {
+		case <-w.imapWake:
+		default:
+			return
+		}
 	}
 }
 
@@ -91,7 +114,13 @@ func (m *Module) startWorker(id int64) {
 		old.cancel()
 	}
 	ctx, cancel := context.WithCancel(base)
-	w := &worker{id: id, poke: make(chan struct{}, 1), cancel: cancel, done: make(chan struct{})}
+	w := &worker{
+		id:       id,
+		userPoke: make(chan struct{}, 1),
+		imapWake: make(chan struct{}, 1),
+		cancel:   cancel,
+		done:     make(chan struct{}),
+	}
 	m.workers[id] = w
 	m.states[id] = accountState{Status: api.Connecting}
 	m.mu.Unlock()
@@ -126,7 +155,7 @@ func (m *Module) pokeWorker(id int64) {
 		return
 	}
 	w.repair.Store(true)
-	w.wake()
+	w.wakeUser()
 }
 
 // run keeps one account connected until ctx ends, reconnecting with growing
@@ -157,7 +186,7 @@ func (m *Module) run(ctx context.Context, w *worker) {
 		case <-ctx.Done():
 			return
 		case <-wait:
-		case <-w.poke:
+		case <-w.userPoke:
 		}
 	}
 }
@@ -175,14 +204,22 @@ func (m *Module) session(ctx context.Context, w *worker) (connected bool, err er
 	handler := &imapclient.UnilateralDataHandler{
 		Mailbox: func(d *imapclient.UnilateralDataMailbox) {
 			if d.NumMessages != nil {
-				w.wake()
+				w.wakeIMAP()
 			}
 		},
 		Fetch: func(msg *imapclient.FetchMessageData) {
-			_, _ = msg.Collect()
-			w.wake()
+			buf, err := msg.Collect()
+			if err != nil || buf == nil {
+				return
+			}
+			// Responses to our own UID FETCH (lastUID+1):* for lastUID carry body,
+			// structure, or internal date; unilateral IDLE flag updates do not.
+			if len(buf.BodySection) > 0 || buf.BodyStructure != nil || !buf.InternalDate.IsZero() {
+				return
+			}
+			w.wakeIMAP()
 		},
-		Expunge: func(uint32) { w.wake() },
+		Expunge: func(uint32) { w.wakeIMAP() },
 	}
 	c, sel, err := m.connect(ctx, cfg, handler)
 	if err != nil {
@@ -203,13 +240,21 @@ func (m *Module) session(ctx context.Context, w *worker) (connected bool, err er
 	}
 	repairCursor := int64(0)
 	repairDone := false
+	emptySpins := 0
+	wokeByIMAP := false
 	for {
 		if w.repair.Swap(false) {
 			repairCursor, repairDone = 0, false
 		}
 		m.runJobs(ctx, c, w)
-		if err := m.syncOnce(ctx, c, w.id, sel.NumMessages); err != nil {
+		changed, mailboxChanged, err := m.syncOnce(ctx, c, w.id, sel.NumMessages)
+		if err != nil {
 			return true, fmt.Errorf("同步失败: %w", err)
+		}
+		if mailboxChanged {
+			emptySpins = 0
+			wokeByIMAP = false
+			continue
 		}
 		if !repairDone {
 			repairCursor, repairDone, err = m.repairSummaryBatch(ctx, c, w.id, repairCursor)
@@ -217,53 +262,107 @@ func (m *Module) session(ctx context.Context, w *worker) (connected bool, err er
 				return true, fmt.Errorf("补全历史邮件摘要失败: %w", err)
 			}
 			if !repairDone {
+				emptySpins = 0
+				wokeByIMAP = false
 				continue // Check new mail and queued operations before the next batch.
 			}
 		}
 		if idle {
-			if err := m.waitIdle(ctx, c, w); err != nil {
+			if wokeByIMAP && !changed {
+				emptySpins++
+			} else {
+				emptySpins = 0
+			}
+			wokeByIMAP, err = m.waitIdle(ctx, c, w, m.spinCooldown(emptySpins))
+			if err != nil {
 				return true, err
 			}
 			continue
 		}
+		emptySpins = 0
+		wokeByIMAP = false
 		select {
 		case <-ctx.Done():
 			return true, ctx.Err()
 		case <-c.Closed():
 			return true, errors.New("连接断开了")
-		case <-w.poke:
+		case <-w.userPoke:
 		case <-time.After(m.poll):
 		}
 	}
 }
 
+func (m *Module) spinCooldown(emptySpins int) time.Duration {
+	if emptySpins <= 0 || m.idleSpinMinGap <= 0 {
+		return 0
+	}
+	cap := max(maxIdleSpinGap, m.idleSpinMinGap)
+	d := m.idleSpinMinGap
+	for i := 1; i < emptySpins; i++ {
+		if d >= cap/2 {
+			return cap
+		}
+		d *= 2
+	}
+	if d > cap {
+		return cap
+	}
+	return d
+}
+
 // waitIdle sits in IDLE until the server reports news, someone asks for a
 // sync, or it is time to renew the IDLE.
-func (m *Module) waitIdle(ctx context.Context, c *imapclient.Client, w *worker) error {
+func (m *Module) waitIdle(ctx context.Context, c *imapclient.Client, w *worker, cooldown time.Duration) (bool, error) {
+	w.drainIMAPWake()
+	w.idling.Store(true)
+	defer w.idling.Store(false)
 	cmd, err := c.Idle()
 	if err != nil {
-		return fmt.Errorf("IDLE 失败: %w", err)
+		return false, fmt.Errorf("IDLE 失败: %w", err)
 	}
 	timer := time.NewTimer(m.idleRestart)
 	defer timer.Stop()
-	closed := false
-	select {
-	case <-ctx.Done():
-	case <-c.Closed():
-		closed = true
-	case <-w.poke:
-	case <-timer.C:
+	var cooldownCh <-chan time.Time
+	imapCh := (<-chan struct{})(w.imapWake)
+	if cooldown > 0 {
+		ct := time.NewTimer(cooldown)
+		defer ct.Stop()
+		cooldownCh = ct.C
+		imapCh = nil
 	}
+	closed := false
+	wokeByIMAP := false
+wait:
+	for {
+		select {
+		case <-ctx.Done():
+			break wait
+		case <-c.Closed():
+			closed = true
+			break wait
+		case <-w.userPoke:
+			break wait
+		case <-imapCh:
+			wokeByIMAP = true
+			break wait
+		case <-timer.C:
+			break wait
+		case <-cooldownCh:
+			cooldownCh = nil
+			imapCh = w.imapWake
+		}
+	}
+	w.idling.Store(false)
 	if err := cmd.Close(); err != nil {
-		return err
+		return wokeByIMAP, err
 	}
 	if err := cmd.Wait(); err != nil {
-		return err
+		return wokeByIMAP, err
 	}
 	if closed {
-		return errors.New("连接断开了")
+		return wokeByIMAP, errors.New("连接断开了")
 	}
-	return ctx.Err()
+	return wokeByIMAP, ctx.Err()
 }
 
 // checkValidity drops the local copy when the inbox's UIDVALIDITY changed:
@@ -287,17 +386,23 @@ func (m *Module) checkValidity(ctx context.Context, acc db.MailAccount, validity
 // c.Mailbox() a moment after Select().Wait() returns, so right after
 // connecting it can still be nil; without the fallback the first sync would
 // see an empty inbox and wait in IDLE for mail that is already there.
-func (m *Module) syncOnce(ctx context.Context, c *imapclient.Client, id int64, selected uint32) error {
+func mailboxCount(c *imapclient.Client, fallback uint32) uint32 {
+	if mb := c.Mailbox(); mb != nil {
+		return mb.NumMessages
+	}
+	return fallback
+}
+
+func (m *Module) syncOnce(ctx context.Context, c *imapclient.Client, id int64, selected uint32) (bool, bool, error) {
 	acc, err := m.q.GetAccount(ctx, id)
 	if err != nil {
-		return err
+		return false, false, err
 	}
+	startMsgs := mailboxCount(c, selected)
 	var set imap.NumSet
+	var minUID imap.UID
 	if acc.LastUid == 0 {
-		n := selected
-		if mb := c.Mailbox(); mb != nil {
-			n = mb.NumMessages
-		}
+		n := startMsgs
 		if n > 0 {
 			start := uint32(1)
 			if n > firstSyncLimit {
@@ -308,8 +413,9 @@ func (m *Module) syncOnce(ctx context.Context, c *imapclient.Client, id int64, s
 			set = s
 		}
 	} else {
+		minUID = imap.UID(acc.LastUid + 1)
 		var s imap.UIDSet
-		s.AddRange(imap.UID(acc.LastUid+1), 0) // 0 是 *
+		s.AddRange(minUID, 0) // 0 是 *
 		set = s
 	}
 
@@ -317,9 +423,9 @@ func (m *Module) syncOnce(ctx context.Context, c *imapclient.Client, id int64, s
 	changed := false
 	lastUID := acc.LastUid
 	if set != nil {
-		msgs, err := fetchSummaries(c, set)
+		msgs, err := fetchSummariesSince(c, set, minUID)
 		if err != nil {
-			return err
+			return false, false, err
 		}
 		msgs = slices.DeleteFunc(msgs, func(b *imapclient.FetchMessageBuffer) bool { return int64(b.UID) <= acc.LastUid })
 		snippets := m.fetchSnippets(c, msgs)
@@ -327,7 +433,7 @@ func (m *Module) syncOnce(ctx context.Context, c *imapclient.Client, id int64, s
 			row := messageRow(acc.ID, b, snippets[b.UID])
 			n, err := m.q.InsertMessage(ctx, row)
 			if err != nil {
-				return err
+				return false, false, err
 			}
 			lastUID = max(lastUID, int64(b.UID))
 			if n == 0 {
@@ -344,11 +450,11 @@ func (m *Module) syncOnce(ctx context.Context, c *imapclient.Client, id int64, s
 	}
 	flagsChanged, err := m.syncFlags(ctx, c, acc.ID)
 	if err != nil {
-		return fmt.Errorf("核对邮件标记（UID FETCH FLAGS）: %w", err)
+		return false, false, fmt.Errorf("核对邮件标记（UID FETCH FLAGS）: %w", err)
 	}
 	now := m.now().UTC()
 	if err := m.q.SetSyncState(ctx, db.SetSyncStateParams{UidValidity: acc.UidValidity, LastUid: lastUID, LastSyncAt: &now, ID: acc.ID}); err != nil {
-		return err
+		return false, false, err
 	}
 	if changed || flagsChanged {
 		m.d.Bus.Publish("mail.updated", map[string]any{"accountId": acc.ID})
@@ -366,7 +472,11 @@ func (m *Module) syncOnce(ctx context.Context, c *imapclient.Client, id int64, s
 	if err := m.prefetchBodies(ctx, c, acc.ID); err != nil {
 		m.d.Log.Warn("mail: prefetch bodies", "account", acc.ID, "err", err)
 	}
-	return nil
+	mailboxChanged := false
+	if mb := c.Mailbox(); mb != nil && mb.NumMessages != startMsgs {
+		mailboxChanged = true
+	}
+	return changed || flagsChanged, mailboxChanged, nil
 }
 
 // syncFlags copies \Seen and \Flagged of the recent messages from the

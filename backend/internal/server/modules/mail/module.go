@@ -40,6 +40,8 @@ type Module struct {
 	poll time.Duration
 	// idleRestart is how long one IDLE lasts before it is renewed.
 	idleRestart time.Duration
+	// idleSpinMinGap throttles repeated empty IDLE wakeups from broken servers.
+	idleSpinMinGap time.Duration
 
 	mu      sync.Mutex
 	ctx     context.Context // set by Start; workers stop when it ends
@@ -59,11 +61,12 @@ var (
 func New(d *module.Deps) (module.Module, error) {
 	m := &Module{
 		d: d, q: db.New(d.DB), files: d.Files.For("mail"), now: time.Now,
-		retry:       []time.Duration{10 * time.Second, 30 * time.Second, time.Minute, 5 * time.Minute},
-		poll:        time.Minute,
-		idleRestart: 25 * time.Minute,
-		workers:     map[int64]*worker{},
-		states:      map[int64]accountState{},
+		retry:          []time.Duration{10 * time.Second, 30 * time.Second, time.Minute, 5 * time.Minute},
+		poll:           time.Minute,
+		idleRestart:    25 * time.Minute,
+		idleSpinMinGap: 30 * time.Second,
+		workers:        map[int64]*worker{},
+		states:         map[int64]accountState{},
 	}
 	module.Provide[*Module](d.Registry, ServiceKey, m)
 	m.registerActions()

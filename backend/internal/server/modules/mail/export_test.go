@@ -18,6 +18,9 @@ func SetTimings(m *Module, retry, poll time.Duration) {
 	m.poll = poll
 }
 
+// SetIdleSpinMinGap overrides the minimum cooldown after empty IDLE wakeups.
+func SetIdleSpinMinGap(m *Module, d time.Duration) { m.idleSpinMinGap = d }
+
 // FileCount counts stored files under prefix.
 func FileCount(m *Module, prefix string) int {
 	n := 0

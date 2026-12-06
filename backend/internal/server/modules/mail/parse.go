@@ -37,17 +37,32 @@ func fullHeaderSection() *imap.FetchItemBodySection {
 	return &imap.FetchItemBodySection{Specifier: imap.PartSpecifierHeader, Peek: true}
 }
 
+func fetchSummaries(c *imapclient.Client, set imap.NumSet) ([]*imapclient.FetchMessageBuffer, error) {
+	return fetchSummariesSince(c, set, 0)
+}
+
 // go-imap encodes HEADER.FIELDS names as quoted strings. On a tagged BAD,
 // try the simpler HEADER request for compatibility with strict servers.
 // Both forms use PEEK and avoid the malformed ENVELOPE returned by QQ.
-func fetchSummaries(c *imapclient.Client, set imap.NumSet) ([]*imapclient.FetchMessageBuffer, error) {
+// When minUID > 0, already-synced UIDs (<= minUID-1) returned by RFC 3501
+// `(lastUID+1):*` ranges are dropped before checking for fallback retries.
+func fetchSummariesSince(c *imapclient.Client, set imap.NumSet, minUID imap.UID) ([]*imapclient.FetchMessageBuffer, error) {
 	opts := &imap.FetchOptions{
 		UID: true, Flags: true, InternalDate: true, BodyStructure: &imap.FetchItemBodyStructure{Extended: true},
 		BodySection: []*imap.FetchItemBodySection{summaryHeaderSection()},
 	}
+	filter := func(msgs []*imapclient.FetchMessageBuffer) []*imapclient.FetchMessageBuffer {
+		if minUID == 0 {
+			return msgs
+		}
+		return slices.DeleteFunc(msgs, func(b *imapclient.FetchMessageBuffer) bool { return b.UID < minUID })
+	}
 	msgs, err := c.Fetch(set, opts).Collect()
-	if err == nil && !summariesNeedFullHeaders(msgs) {
-		return msgs, nil
+	if err == nil {
+		msgs = filter(msgs)
+		if !summariesNeedFullHeaders(msgs) {
+			return msgs, nil
+		}
 	}
 	var status *imap.Error
 	if err != nil && (!errors.As(err, &status) || status.Type != imap.StatusResponseTypeBad) {
@@ -58,6 +73,7 @@ func fetchSummaries(c *imapclient.Client, set imap.NumSet) ([]*imapclient.FetchM
 	if err != nil {
 		return nil, fmt.Errorf("读取邮件摘要（重试 FETCH HEADER）: %w", err)
 	}
+	msgs = filter(msgs)
 	// Some servers answer OK but return empty or unrelated filtered headers.
 	// If even HEADER is empty, obtain the original RFC 5322 message with PEEK.
 	for _, b := range msgs {

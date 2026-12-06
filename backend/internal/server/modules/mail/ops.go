@@ -66,7 +66,7 @@ func (w *worker) push(j *job) bool {
 	}
 	w.jobs = append(w.jobs, j)
 	w.mu.Unlock()
-	w.wake()
+	w.wakeUser()
 	return true
 }
 
