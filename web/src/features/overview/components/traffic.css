@@ -1,5 +1,5 @@
 .traffic-compact {
-  font-size: 12px;
+  font-size: var(--fs-12);
   font-variant-numeric: tabular-nums;
 }
 
@@ -20,7 +20,7 @@
 .traffic-compact-head,
 .traffic-compact-footer {
   color: var(--xc-muted);
-  font-size: 11px;
+  font-size: var(--fs-11);
 }
 
 .traffic-compact-footer {
@@ -33,6 +33,6 @@
     grid-template-columns: 48px minmax(0, 1fr) 84px;
     gap: 4px;
     padding-inline: 8px;
-    font-size: 11px;
+    font-size: var(--fs-11);
   }
 }
