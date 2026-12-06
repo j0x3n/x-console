@@ -2,17 +2,21 @@ import QWeatherCard from "./QWeatherCard";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { LocateFixed, Newspaper } from "lucide-react";
-import { errorMessage } from "../../api/client";
+import { ApiError, errorMessage } from "../../api/client";
 import { ErrorState, Loading } from "../../components/ui/States";
+import Switch from "../../components/ui/Switch";
 import { useT } from "../../contexts/LanguageContext";
 import { toast } from "../../hooks/useToast";
 import {
   useBriefSettings,
   useSaveBriefSettings,
+  useSaveWeatherNotify,
+  useWeatherNotify,
   resolveWeatherLocation,
   type BriefSectionKey,
   type BriefSettings,
   type BriefSettingsView,
+  type WeatherNotify,
 } from "./api";
 import { useMeReport, useMeSettings } from "../me/api";
 import "./i18n";
@@ -84,7 +88,82 @@ export default function BriefSettingsTab() {
     <div className="settings-grid">
       <BriefForm view={settings.data} />
       <QWeatherCard />
+      <EarthquakesCard />
     </div>
+  );
+}
+
+function EarthquakesCard() {
+  const t = useT();
+  const notify = useWeatherNotify();
+  const save = useSaveWeatherNotify();
+  const notLive =
+    notify.error instanceof ApiError &&
+    (notify.error.status === 404 || notify.error.status === 501);
+  if (notLive || notify.isPending || !notify.data) return null;
+  const n = notify.data;
+  const update = (next: WeatherNotify) =>
+    save.mutate(next, {
+      onSuccess: () => toast(t("Saved")),
+      onError: (err) => toast({ message: errorMessage(err), tone: "error" }),
+    });
+  return (
+    <section className="xc-card">
+      <div className="xc-card-head">
+        <h3>{t("Earthquakes nearby")}</h3>
+        {n.earthquakes && <span className="xc-badge ok">{t("Enabled")}</span>}
+      </div>
+      <div className="settings-line">
+        <div>
+          <strong>{t("Earthquake monitor")}</strong>
+          <small>{t("Earthquake monitor hint")}</small>
+        </div>
+        <Switch
+          checked={n.earthquakes}
+          disabled={save.isPending}
+          label={t("Earthquakes nearby")}
+          onChange={(v) => update({ ...n, earthquakes: v })}
+        />
+      </div>
+      {n.earthquakes && (
+        <div className="settings-form">
+          <label className="xc-field">
+            <span>{t("Magnitude")}</span>
+            <select
+              className="xc-select"
+              value={n.quakeMinMagnitude}
+              disabled={save.isPending}
+              onChange={(e) =>
+                update({ ...n, quakeMinMagnitude: Number(e.target.value) })
+              }
+            >
+              {[3, 4, 4.5, 5, 6].map((m) => (
+                <option key={m} value={m}>
+                  M{m} {t("and above")}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="xc-field">
+            <span>{t("Within")}</span>
+            <select
+              className="xc-select"
+              value={n.quakeRadiusKm}
+              disabled={save.isPending}
+              onChange={(e) =>
+                update({ ...n, quakeRadiusKm: Number(e.target.value) })
+              }
+            >
+              {[100, 300, 500, 1000, 2000].map((km) => (
+                <option key={km} value={km}>
+                  {km} km {t("within")}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      )}
+    </section>
   );
 }
 

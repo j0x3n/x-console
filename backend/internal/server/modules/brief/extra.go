@@ -60,15 +60,13 @@ func (m *Module) GetWeatherExtra(w http.ResponseWriter, r *http.Request, params 
 		httpx.Fail(w, r, err)
 		return
 	}
-	minMag, radius := defaultQuakeMag, defaultQuakeRadius
-	if n.Earthquakes {
-		minMag, radius = n.QuakeMinMagnitude, n.QuakeRadiusKm
-	}
 	out.Earthquakes = []api.Earthquake{}
-	if list, err := m.quakes(ctx); err != nil {
-		m.d.Log.Warn("brief: earthquakes", "err", err)
-	} else {
-		out.Earthquakes = nearbyQuakes(list, *cfg.Location, minMag, radius, m.now())
+	if n.Earthquakes {
+		if list, err := m.quakes(ctx); err != nil {
+			m.d.Log.Warn("brief: earthquakes", "err", err)
+		} else {
+			out.Earthquakes = nearbyQuakes(list, *cfg.Location, n.QuakeMinMagnitude, n.QuakeRadiusKm, m.now())
+		}
 	}
 	httpx.JSON(w, http.StatusOK, out)
 }

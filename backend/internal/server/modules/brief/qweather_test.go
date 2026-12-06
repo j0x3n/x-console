@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -31,6 +32,7 @@ type qwFake struct {
 	fail      map[string]bool
 	cenc      string // "" answers 500
 	usgs      string
+	quakeHits atomic.Int32
 }
 
 func (f *qwFake) set(fn func(f *qwFake)) {
@@ -48,6 +50,7 @@ func newQWFake(t *testing.T) *qwFake {
 		p := r.URL.Path
 		switch {
 		case p == "/cenc":
+			f.quakeHits.Add(1)
 			if f.cenc == "" {
 				w.WriteHeader(http.StatusInternalServerError)
 				return
@@ -55,6 +58,7 @@ func newQWFake(t *testing.T) *qwFake {
 			_, _ = w.Write([]byte(f.cenc))
 			return
 		case p == "/usgs":
+			f.quakeHits.Add(1)
 			_, _ = w.Write([]byte(f.usgs))
 			return
 		}
@@ -203,7 +207,15 @@ func TestWeatherExtra(t *testing.T) {
 	if ex.Configured || len(ex.Warnings) != 0 || ex.Indices == nil || ex.Air != nil {
 		t.Fatalf("not configured: %+v", ex)
 	}
-	// 默认 M4.5、500 km：只有杭州那条
+	// 默认关闭地震开关时不请求地震接口，返回空列表
+	if len(ex.Earthquakes) != 0 || f.quakeHits.Load() != 0 {
+		t.Fatalf("earthquakes disabled by default: hits=%d %+v", f.quakeHits.Load(), ex.Earthquakes)
+	}
+	env.MustDo(http.MethodPut, "/weather/notify", api.WeatherNotify{
+		Earthquakes: true, RainLeadMinutes: 30, WarningMinLevel: api.Yellow, QuakeMinMagnitude: 4.5, QuakeRadiusKm: 500,
+	}, nil)
+	env.MustDo(http.MethodGet, "/weather/extra", nil, &ex)
+	// 开启后 M4.5、500 km：只有杭州那条
 	if len(ex.Earthquakes) != 1 || ex.Earthquakes[0].Id != "cenc:near" || ex.Earthquakes[0].DistanceKm < 140 || ex.Earthquakes[0].DistanceKm > 190 {
 		t.Fatalf("earthquakes: %+v", ex.Earthquakes)
 	}
@@ -275,6 +287,9 @@ func TestWeatherExtra(t *testing.T) {
 
 func TestQuakesFallBackToUSGS(t *testing.T) {
 	env, _, f := setupQW(t)
+	env.MustDo(http.MethodPut, "/weather/notify", api.WeatherNotify{
+		Earthquakes: true, RainLeadMinutes: 30, WarningMinLevel: api.Yellow, QuakeMinMagnitude: 4.5, QuakeRadiusKm: 500,
+	}, nil)
 	now := time.Now()
 	f.set(func(f *qwFake) {
 		f.cenc = ""
@@ -529,5 +544,44 @@ func TestQuakeNotify(t *testing.T) {
 		if !strings.HasPrefix(q.Body, "距离 ") || !strings.Contains(q.Body, "北京时间") {
 			t.Fatalf("body: %s", q.Body)
 		}
+	}
+}
+
+func TestEarthquakesDisabledSkipsRequests(t *testing.T) {
+	env, m, f := setupQW(t)
+	f.set(func(f *qwFake) { f.cenc = cencQuakes(time.Now()) })
+
+	// Earthquakes disabled: neither checkQuakes nor GetWeatherExtra hits CENC/USGS.
+	env.MustDo(http.MethodPut, "/weather/notify", api.WeatherNotify{
+		Earthquakes: false, RainLeadMinutes: 30, WarningMinLevel: api.Yellow, QuakeMinMagnitude: 4.5, QuakeRadiusKm: 500,
+	}, nil)
+	if err := brief.CheckQuakes(m, context.Background(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var ex api.WeatherExtra
+	env.MustDo(http.MethodGet, "/weather/extra", nil, &ex)
+	if len(ex.Earthquakes) != 0 {
+		t.Fatalf("expected empty earthquakes when disabled, got %+v", ex.Earthquakes)
+	}
+	if hits := f.quakeHits.Load(); hits != 0 {
+		t.Fatalf("expected 0 outbound earthquake requests when disabled, got %d", hits)
+	}
+
+	// Re-enable earthquakes: both GetWeatherExtra and checkQuakes fetch and notify.
+	env.MustDo(http.MethodPut, "/weather/notify", api.WeatherNotify{
+		Earthquakes: true, RainLeadMinutes: 30, WarningMinLevel: api.Yellow, QuakeMinMagnitude: 4.5, QuakeRadiusKm: 500,
+	}, nil)
+	env.MustDo(http.MethodGet, "/weather/extra", nil, &ex)
+	if len(ex.Earthquakes) != 1 {
+		t.Fatalf("expected 1 earthquake when enabled, got %+v", ex.Earthquakes)
+	}
+	if err := brief.CheckQuakes(m, context.Background(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got := notes(t, env, "weather.quake"); len(got) != 1 {
+		t.Fatalf("expected 1 quake notification when enabled, got %+v", got)
+	}
+	if hits := f.quakeHits.Load(); hits == 0 {
+		t.Fatal("expected earthquake requests when enabled")
 	}
 }

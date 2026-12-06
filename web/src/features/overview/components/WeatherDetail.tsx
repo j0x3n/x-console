@@ -20,6 +20,7 @@ import { formatTime, relativeTime } from "../../../lib/time";
 import {
   briefApi,
   useWeatherExtra,
+  useWeatherNotify,
   weatherExtraKey,
   type Weather,
   type WeatherExtra,
@@ -57,11 +58,14 @@ export default function WeatherDetail({
   const language = useLanguage();
   const qc = useQueryClient();
   const extra = useWeatherExtra();
+  const notify = useWeatherNotify();
   const [refreshing, setRefreshing] = useState(false);
   const notLive =
     extra.error instanceof ApiError &&
     (extra.error.status === 404 || extra.error.status === 501);
   const x = extra.data;
+  const showEarthquakes =
+    (notify.data?.earthquakes ?? false) || (x?.earthquakes.length ?? 0) > 0;
 
   const refresh = async () => {
     setRefreshing(true);
@@ -118,7 +122,13 @@ export default function WeatherDetail({
         ) : extra.isError ? (
           <p className="weather-error">{errorMessage(extra.error)}</p>
         ) : (
-          x && <ExtraSections x={x} language={language} />
+          x && (
+            <ExtraSections
+              x={x}
+              language={language}
+              showEarthquakes={showEarthquakes}
+            />
+          )
         )}
 
         <div className="xc-dialog-actions">
@@ -151,9 +161,11 @@ export default function WeatherDetail({
 function ExtraSections({
   x,
   language,
+  showEarthquakes,
 }: {
   x: WeatherExtra;
   language: "zh" | "en";
+  showEarthquakes: boolean;
 }) {
   const t = useT();
   const [openWarning, setOpenWarning] = useState<string | null>(null);
@@ -289,29 +301,33 @@ function ExtraSections({
         </section>
       )}
 
-      <section>
-        <h3>
-          <Activity size={14} /> {t("Earthquakes nearby")}
-        </h3>
-        {x.earthquakes.length === 0 ? (
-          <p className="weather-note">{t("No earthquakes nearby in 3 days")}</p>
-        ) : (
-          <ul className="weather-quakes">
-            {x.earthquakes.map((q) => (
-              <li key={q.id}>
-                <b className={q.magnitude >= 5 ? "weather-tone-danger" : ""}>
-                  M{q.magnitude.toFixed(1)}
-                </b>
-                <span>{q.place}</span>
-                <small>
-                  {Math.round(q.distanceKm)} km ·{" "}
-                  {relativeTime(q.time, language)}
-                </small>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      {showEarthquakes && (
+        <section>
+          <h3>
+            <Activity size={14} /> {t("Earthquakes nearby")}
+          </h3>
+          {x.earthquakes.length === 0 ? (
+            <p className="weather-note">
+              {t("No earthquakes nearby in 3 days")}
+            </p>
+          ) : (
+            <ul className="weather-quakes">
+              {x.earthquakes.map((q) => (
+                <li key={q.id}>
+                  <b className={q.magnitude >= 5 ? "weather-tone-danger" : ""}>
+                    M{q.magnitude.toFixed(1)}
+                  </b>
+                  <span>{q.place}</span>
+                  <small>
+                    {Math.round(q.distanceKm)} km ·{" "}
+                    {relativeTime(q.time, language)}
+                  </small>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
     </>
   );
 }

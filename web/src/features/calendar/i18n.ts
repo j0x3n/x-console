@@ -193,4 +193,12 @@ registerZh({
   "Authorization failed": "授权失败",
   "Authorize Google account": "授权 Google 账号",
   "Saved, leave empty to keep": "已保存，不改就留空",
+  "Earthquakes nearby": "附近地震",
+  "Earthquake monitor": "附近地震监控",
+  "Earthquake monitor hint":
+    "开启后在今日天气里显示附近地震，并每 2 分钟检查推送。关闭后不请求地震数据。",
+  Magnitude: "震级",
+  Within: "范围",
+  within: "以内",
+  "and above": "以上",
 });

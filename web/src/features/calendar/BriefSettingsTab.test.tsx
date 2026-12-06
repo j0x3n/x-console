@@ -8,6 +8,16 @@ const server = vi.hoisted(() => {
     aiAvailable: false,
     guessSleep: false,
     puts: [] as Record<string, unknown>[],
+    notifyPuts: [] as Record<string, unknown>[],
+    weatherNotify: {
+      rainSoon: false,
+      rainLeadMinutes: 30,
+      warnings: false,
+      warningMinLevel: "yellow",
+      earthquakes: false,
+      quakeMinMagnitude: 4.5,
+      quakeRadiusKm: 500,
+    },
     places: [] as string[],
   };
   const NativeRequest = globalThis.Request;
@@ -56,6 +66,21 @@ const server = vi.hoisted(() => {
       return new Response(JSON.stringify({ enabled: false, reportUrl: "" }), {
         headers: { "Content-Type": "application/json" },
       });
+    if (path === "/weather/qweather") {
+      return new Response(JSON.stringify({ apiHost: "", keySet: false }), {
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (path === "/weather/notify") {
+      if (req.method === "PUT") {
+        const body = await req.clone().json();
+        state.notifyPuts.push(body);
+        state.weatherNotify = body;
+      }
+      return new Response(JSON.stringify(state.weatherNotify), {
+        headers: { "Content-Type": "application/json" },
+      });
+    }
     const view = {
       enabled: true,
       time: "08:00",
@@ -108,6 +133,16 @@ function renderTab() {
 afterEach(() => {
   cleanup();
   server.puts.length = 0;
+  server.notifyPuts.length = 0;
+  server.weatherNotify = {
+    rainSoon: false,
+    rainLeadMinutes: 30,
+    warnings: false,
+    warningMinLevel: "yellow",
+    earthquakes: false,
+    quakeMinMagnitude: 4.5,
+    quakeRadiusKm: 500,
+  };
   server.places.length = 0;
   server.guessSleep = false;
   vi.unstubAllGlobals();
@@ -198,5 +233,19 @@ describe("BriefSettingsTab", () => {
       "checked",
       false,
     );
+  });
+
+  it("toggles earthquakes monitor in Daily brief settings", async () => {
+    renderTab();
+    const toggle = (await screen.findByRole("checkbox", {
+      name: "Earthquakes nearby",
+    })) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    expect(screen.queryByLabelText("Magnitude")).toBeNull();
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(server.notifyPuts).toHaveLength(1));
+    expect(server.notifyPuts[0]).toMatchObject({ earthquakes: true });
+    expect(await screen.findByText("Magnitude")).toBeTruthy();
   });
 });
