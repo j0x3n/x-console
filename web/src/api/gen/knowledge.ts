@@ -165,10 +165,23 @@ export interface components {
             /** @description 嵌入模型，空表示供应商的默认模型（Google 是 gemini-embedding-001，其他是 text-embedding-3-small） */
             model: string;
             /**
+             * @description 嵌入来源，ai 用已配置的 AI 供应商，google 直连 Google Gemini 嵌入接口；不填默认 ai
+             * @enum {string}
+             */
+            embedProvider?: "ai" | "google";
+            /**
              * Format: int64
              * @description B197。嵌入用的 AI 供应商，不填或 0 用快速 AI 的供应商
              */
             providerId?: number;
+            /** @description 只写不读。直连 Google 时的 API Key；保存时留空保留原来的 */
+            googleApiKey?: string;
+            /** @description 只读。是否已保存 Google API Key */
+            googleApiKeySet?: boolean;
+            /** @description true 时清除已保存的 Google API Key */
+            clearGoogleApiKey?: boolean;
+            /** @description 可选。Google 兼容嵌入接口地址，空表示默认 https://generativelanguage.googleapis.com/v1beta/openai */
+            googleBaseUrl?: string;
             /** @description 要索引的来源，可选 notes、readlater、journal、cards */
             sources: string[];
             /** @description B199。要索引的云盘文件夹，含子文件夹。只认文本、Markdown、网页、Word（docx）和 PDF。保存时只看 id */

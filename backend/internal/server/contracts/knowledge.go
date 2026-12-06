@@ -19,6 +19,9 @@ type Embedder interface {
 	// Embed returns one vector per input, in the same order. model is the
 	// model name; empty uses the provider's default.
 	Embed(ctx context.Context, providerID int64, model string, inputs []string) ([][]float32, error)
+	// EmbedDirect embeds inputs directly against a base URL and API key
+	// without requiring a saved AI provider row.
+	EmbedDirect(ctx context.Context, baseURL, apiKey, model string, inputs []string) ([][]float32, error)
 }
 
 // KnowledgeSourcePrefix is the registry key prefix of the modules whose text

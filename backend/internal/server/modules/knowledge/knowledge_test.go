@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -52,6 +53,14 @@ func (f fakeEmbedder) Available(_ context.Context, provider int64) bool {
 }
 
 func (f fakeEmbedder) Embed(_ context.Context, provider int64, model string, inputs []string) ([][]float32, error) {
+	return f.embed(provider, model, inputs)
+}
+
+func (f fakeEmbedder) EmbedDirect(_ context.Context, _, _, model string, inputs []string) ([][]float32, error) {
+	return f.embed(0, model, inputs)
+}
+
+func (f fakeEmbedder) embed(provider int64, model string, inputs []string) ([][]float32, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.inputs = append(f.inputs, inputs)
@@ -577,5 +586,157 @@ func TestSyncEndpointAndClear(t *testing.T) {
 	}
 	if hits := f.search(t, "证书"); len(hits) != 0 {
 		t.Errorf("searched after clear: %s", titles(hits))
+	}
+}
+
+func TestGoogleEmbedDirect(t *testing.T) {
+	// Use the real ai.Embedder (without overwriting contracts.EmbedderKey)
+	// and verify no general AI chat provider is needed when Google Embed is set.
+	var gotModels []string
+	var gotAuths []string
+	var gotPaths []string
+	var mu sync.Mutex
+	googleSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Model string   `json:"model"`
+			Input []string `json:"input"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		mu.Lock()
+		gotModels = append(gotModels, body.Model)
+		gotAuths = append(gotAuths, r.Header.Get("Authorization"))
+		gotPaths = append(gotPaths, r.URL.Path)
+		mu.Unlock()
+		type item struct {
+			Object    string    `json:"object"`
+			Index     int       `json:"index"`
+			Embedding []float64 `json:"embedding"`
+		}
+		data := make([]item, len(body.Input))
+		for i, in := range body.Input {
+			vec := make([]float64, len(words)+1)
+			for j, w := range words {
+				vec[j] = float64(strings.Count(in, w))
+			}
+			vec[len(words)] = 0.01
+			data[i] = item{Object: "embedding", Index: i, Embedding: vec}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": data})
+	}))
+	defer googleSrv.Close()
+
+	env := testutil.New(t)
+	m, ok := module.Lookup[*knowledge.Module](env.App.Deps.Registry, knowledge.ServiceKey)
+	if !ok {
+		t.Fatal("knowledge module not registered")
+	}
+
+	// Invalid googleBaseUrl is rejected.
+	if code, _ := env.Do(http.MethodPut, "/knowledge/settings", map[string]any{
+		"enabled": true, "model": "", "embedProvider": "google",
+		"googleBaseUrl": "ftp://bad.example.com", "sources": []string{"notes"},
+	}, nil); code != http.StatusBadRequest {
+		t.Fatalf("bad googleBaseUrl: %d", code)
+	}
+
+	// Save Google Embed settings with secret key.
+	base := googleSrv.URL + "/v1beta/openai/"
+	var saved api.KnowledgeSettings
+	env.MustDo(http.MethodPut, "/knowledge/settings", map[string]any{
+		"enabled": true, "model": "", "embedProvider": "google",
+		"googleApiKey": "gem-secret-123", "googleBaseUrl": base,
+		"sources": []string{"notes"},
+	}, &saved)
+	if saved.GoogleApiKey != nil || saved.GoogleApiKeySet == nil || !*saved.GoogleApiKeySet {
+		t.Fatalf("expected googleApiKeySet=true and no plaintext key, got %+v", saved)
+	}
+	if saved.GoogleBaseUrl == nil || *saved.GoogleBaseUrl != googleSrv.URL+"/v1beta/openai" {
+		t.Fatalf("expected trimmed googleBaseUrl, got %+v", saved.GoogleBaseUrl)
+	}
+
+	// Verify key is encrypted in settings table and NOT in knowledge.options.
+	var optRaw string
+	if err := env.App.Deps.DB.QueryRow(`SELECT value FROM settings WHERE key = ?`, knowledge.OptionsKey).Scan(&optRaw); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(optRaw, "gem-secret-123") {
+		t.Fatalf("google API key leaked into knowledge.options: %s", optRaw)
+	}
+	var encFlag int64
+	var keyVal string
+	if err := env.App.Deps.DB.QueryRow(`SELECT encrypted, value FROM settings WHERE key = 'knowledge.google_api_key'`).Scan(&encFlag, &keyVal); err != nil {
+		t.Fatal(err)
+	}
+	if encFlag != 1 || strings.Contains(keyVal, "gem-secret-123") {
+		t.Fatalf("google API key not encrypted: enc=%d val=%q", encFlag, keyVal)
+	}
+
+	// Empty googleApiKey on subsequent PUT preserves existing key.
+	env.MustDo(http.MethodPut, "/knowledge/settings", map[string]any{
+		"enabled": true, "model": "", "embedProvider": "google",
+		"googleApiKey": "", "googleBaseUrl": base, "sources": []string{"notes"},
+	}, &saved)
+	if saved.GoogleApiKeySet == nil || !*saved.GoogleApiKeySet {
+		t.Fatalf("empty googleApiKey should preserve secret: %+v", saved)
+	}
+
+	// GET /knowledge/settings never leaks secret.
+	_, rawBody := env.Do(http.MethodGet, "/knowledge/settings", nil, nil)
+	if strings.Contains(string(rawBody), "gem-secret-123") {
+		t.Fatalf("GET leaked secret: %s", rawBody)
+	}
+
+	// Status reports available=true even though no AI chat provider exists.
+	var st api.KnowledgeStatus
+	env.MustDo(http.MethodGet, "/knowledge/status", nil, &st)
+	if !st.Available {
+		t.Fatalf("expected available=true with google key, got %+v", st)
+	}
+
+	// Insert note, sync, and search hitting mock Google endpoint with gemini-embedding-001.
+	now := time.Now().UTC()
+	if _, err := env.App.Deps.DB.Exec(`INSERT INTO notes (title, body, hidden, created_at, updated_at) VALUES (?, ?, 0, ?, ?)`, "Caddy", "证书续期需要 80 端口", now, now); err != nil {
+		t.Fatal(err)
+	}
+	knowledge.Sync(m, context.Background())
+	env.MustDo(http.MethodGet, "/knowledge/status", nil, &st)
+	if st.Docs != 1 || st.LastError != nil {
+		t.Fatalf("sync status: %+v", st)
+	}
+	var searchOut struct{ Items []api.KnowledgeHit }
+	env.MustDo(http.MethodGet, "/knowledge/search?q=证书", nil, &searchOut)
+	if len(searchOut.Items) != 1 || searchOut.Items[0].Title != "Caddy" {
+		t.Fatalf("search hits: %+v", searchOut.Items)
+	}
+	mu.Lock()
+	if len(gotModels) < 2 || gotModels[0] != "gemini-embedding-001" || gotAuths[0] != "Bearer gem-secret-123" || gotPaths[0] != "/v1beta/openai/embeddings" {
+		mu.Unlock()
+		t.Fatalf("unexpected google embed requests: models=%v auths=%v paths=%v", gotModels, gotAuths, gotPaths)
+	}
+	mu.Unlock()
+
+	// Switching from google back to ai produces a distinct indexKey so old google vectors are not matched.
+	env.MustDo(http.MethodPut, "/knowledge/settings", map[string]any{
+		"enabled": true, "model": "gemini-embedding-001", "embedProvider": "ai",
+		"sources": []string{"notes"},
+	}, &saved)
+	// With no AI provider, available is now false and search fails.
+	env.MustDo(http.MethodGet, "/knowledge/status", nil, &st)
+	if st.Available {
+		t.Fatalf("expected available=false without AI provider, got %+v", st)
+	}
+
+	// Clearing Google API key wipes secret.
+	env.MustDo(http.MethodPut, "/knowledge/settings", map[string]any{
+		"enabled": true, "model": "", "embedProvider": "google",
+		"clearGoogleApiKey": true, "sources": []string{"notes"},
+	}, &saved)
+	if saved.GoogleApiKeySet == nil || *saved.GoogleApiKeySet {
+		t.Fatalf("expected googleApiKeySet=false after clear, got %+v", saved)
+	}
+	env.MustDo(http.MethodGet, "/knowledge/status", nil, &st)
+	if st.Available {
+		t.Fatalf("expected available=false after clearing google key, got %+v", st)
 	}
 }

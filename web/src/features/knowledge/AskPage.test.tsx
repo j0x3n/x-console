@@ -299,6 +299,76 @@ describe("知识库页", () => {
     });
   });
 
+  it("可以直接选 Google Embed 并保存 API Key", async () => {
+    api.routes.set("GET /ai/providers", () => ({ status: 200, body: [] }));
+    api.routes.set("PUT /knowledge/settings", (body) => ({
+      status: 200,
+      body,
+    }));
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: /知识库设置/ }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText(/嵌入用的供应商/), {
+      target: { value: "google" },
+    });
+    expect(
+      within(dialog).getByLabelText("嵌入模型").getAttribute("placeholder"),
+    ).toBe("gemini-embedding-001");
+    fireEvent.change(within(dialog).getByLabelText("Google API Key"), {
+      target: { value: "gem-key-1" },
+    });
+    fireEvent.change(within(dialog).getByLabelText(/Google 接口地址/), {
+      target: { value: "https://proxy.example.com/v1beta/openai" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(api.calls.some((c) => c.method === "PUT")).toBe(true),
+    );
+    expect(api.calls.find((c) => c.method === "PUT")?.body).toEqual({
+      enabled: true,
+      model: "",
+      embedProvider: "google",
+      googleApiKey: "gem-key-1",
+      googleBaseUrl: "https://proxy.example.com/v1beta/openai",
+      sources: ["notes", "readlater", "journal", "cards"],
+    });
+  });
+
+  it("已保存 Google Key 时留空不发送，可勾选清除", async () => {
+    api.routes.set("GET /knowledge/settings", () => ({
+      status: 200,
+      body: {
+        ...settings,
+        embedProvider: "google",
+        googleApiKeySet: true,
+      },
+    }));
+    api.routes.set("PUT /knowledge/settings", (body) => ({
+      status: 200,
+      body,
+    }));
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: /知识库设置/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog)
+        .getByLabelText("Google API Key")
+        .getAttribute("placeholder"),
+    ).toBe("已保存，留空保持不变");
+    fireEvent.click(within(dialog).getByLabelText("清除已保存的 Key"));
+    fireEvent.click(within(dialog).getByRole("button", { name: "保存" }));
+    await waitFor(() =>
+      expect(api.calls.some((c) => c.method === "PUT")).toBe(true),
+    );
+    const body = api.calls.find((c) => c.method === "PUT")?.body as Record<
+      string,
+      unknown
+    >;
+    expect(body.clearGoogleApiKey).toBe(true);
+    expect(body.googleApiKey).toBeUndefined();
+    expect(body.googleApiKeySet).toBeUndefined();
+  });
+
   it("接口还没上线时显示还没上线", async () => {
     api.routes.clear();
     renderPage();

@@ -84,15 +84,28 @@ func (e embedder) Embed(ctx context.Context, providerID int64, model string, inp
 	if err != nil {
 		return nil, err
 	}
-	key := cfg.APIKey
+	return e.embedConfig(ctx, cfg.BaseURL, cfg.APIKey, model, inputs)
+}
+
+// EmbedDirect sends the texts directly to an OpenAI compatible /embeddings
+// endpoint using an explicit base URL and API key.
+func (e embedder) EmbedDirect(ctx context.Context, baseURL, apiKey, model string, inputs []string) ([][]float32, error) {
+	return e.embedConfig(ctx, baseURL, apiKey, model, inputs)
+}
+
+func (e embedder) embedConfig(ctx context.Context, baseURL, apiKey, model string, inputs []string) ([][]float32, error) {
+	if len(inputs) == 0 {
+		return nil, nil
+	}
+	key := apiKey
 	if key == "" {
 		key = "local-model"
 	}
-	client := openai.NewClient(option.WithBaseURL(cfg.BaseURL), option.WithAPIKey(key))
+	client := openai.NewClient(option.WithBaseURL(baseURL), option.WithAPIKey(key))
 	model = strings.TrimSpace(model)
 	if model == "" {
 		model = DefaultEmbedModel
-		if isGoogle(cfg.BaseURL) {
+		if isGoogle(baseURL) {
 			model = GoogleEmbedModel
 		}
 	}

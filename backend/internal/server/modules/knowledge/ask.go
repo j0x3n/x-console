@@ -27,14 +27,13 @@ func (m *Module) search(ctx context.Context, question string) ([]api.KnowledgeHi
 	if !opts.Enabled {
 		return nil, httpx.Invalid("知识库还没开启，请先在设置里开启")
 	}
-	em, ok := m.embedder()
-	if !ok || !em.Available(ctx, providerID(opts)) {
-		if providerID(opts) > 0 {
+	if !m.embedAvailable(ctx, opts) {
+		if isGoogleProvider(opts) || providerID(opts) > 0 {
 			return nil, httpx.Invalid(noProvider(opts))
 		}
 		return nil, httpx.Invalid("还没有配置 AI 供应商")
 	}
-	qv, err := em.Embed(ctx, providerID(opts), opts.Model, []string{question})
+	qv, err := m.embedTexts(ctx, opts, []string{question})
 	if err != nil {
 		return nil, err
 	}

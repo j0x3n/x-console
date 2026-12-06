@@ -8,6 +8,7 @@ package knowledge
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -107,8 +108,37 @@ func (m *Module) embedder() (contracts.Embedder, bool) {
 	return module.Lookup[contracts.Embedder](m.d.Registry, contracts.EmbedderKey)
 }
 
+func (m *Module) embedAvailable(ctx context.Context, opts api.KnowledgeSettings) bool {
+	em, ok := m.embedder()
+	if !ok {
+		return false
+	}
+	if isGoogleProvider(opts) {
+		return m.googleAPIKey(ctx) != ""
+	}
+	return em.Available(ctx, providerID(opts))
+}
+
+func (m *Module) embedTexts(ctx context.Context, opts api.KnowledgeSettings, inputs []string) ([][]float32, error) {
+	em, ok := m.embedder()
+	if !ok {
+		return nil, errors.New("还没有配置 AI 供应商，不能建索引")
+	}
+	if isGoogleProvider(opts) {
+		key := m.googleAPIKey(ctx)
+		if key == "" {
+			return nil, errors.New("还没有填 Google API Key，不能建索引")
+		}
+		return em.EmbedDirect(ctx, googleBaseURL(opts), key, model(opts), inputs)
+	}
+	return em.Embed(ctx, providerID(opts), opts.Model, inputs)
+}
+
 // noProvider is the message when the embedding provider is missing.
 func noProvider(o api.KnowledgeSettings) string {
+	if isGoogleProvider(o) {
+		return "还没有填 Google API Key，不能建索引"
+	}
 	if providerID(o) > 0 {
 		return "嵌入用的 AI 供应商已经删除，请在知识库设置里重新选"
 	}
@@ -175,9 +205,7 @@ func (m *Module) GetKnowledgeStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	opts := m.options(ctx)
 	st.Enabled = opts.Enabled
-	if em, ok := m.embedder(); ok {
-		st.Available = em.Available(ctx, providerID(opts))
-	}
+	st.Available = m.embedAvailable(ctx, opts)
 	m.mu.Lock()
 	st.Syncing = m.syncing
 	if !m.last.IsZero() {

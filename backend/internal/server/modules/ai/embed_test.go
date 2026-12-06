@@ -133,6 +133,15 @@ func TestEmbed(t *testing.T) {
 	if _, err := em.Embed(ctx, other.Id+100, "", []string{"x"}); err == nil || !strings.Contains(err.Error(), "删除") {
 		t.Errorf("deleted provider: %v", err)
 	}
+
+	// Direct embedding without a provider row.
+	vecs, err = em.EmbedDirect(ctx, google.URL+"/v1beta/openai", "direct-key", "gemini-embedding-001", []string{"hi"})
+	if err != nil || len(vecs) != 1 || vecs[0][0] != 3 {
+		t.Fatalf("direct embed: %v %v", vecs, err)
+	}
+	if gotPath != "/v1beta/openai/embeddings" || otherAuth != "Bearer direct-key" || otherModel != "gemini-embedding-001" {
+		t.Errorf("direct embed request: %q %q %q", gotPath, otherAuth, otherModel)
+	}
 }
 
 func TestEmbedGoogleDefaultModel(t *testing.T) {

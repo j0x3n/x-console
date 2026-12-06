@@ -49,8 +49,7 @@ func docKey(source, ref string) string { return source + "\x00" + ref }
 // syncOnce returns how many passages were left for the next time, and how
 // many files had no readable text.
 func (m *Module) syncOnce(ctx context.Context, opts api.KnowledgeSettings) (int, int, error) {
-	em, ok := m.embedder()
-	if !ok || !em.Available(ctx, providerID(opts)) {
+	if !m.embedAvailable(ctx, opts) {
 		return 0, 0, errors.New(noProvider(opts))
 	}
 	rows, err := m.q.ListKnowledgeDocs(ctx)
@@ -72,7 +71,7 @@ func (m *Module) syncOnce(ctx context.Context, opts api.KnowledgeSettings) (int,
 		}
 	}
 	mdl := indexKey(opts)
-	run := &syncRun{em: em, opts: opts, mdl: mdl, existing: existing, budget: m.budget}
+	run := &syncRun{opts: opts, mdl: mdl, existing: existing, budget: m.budget}
 	for _, name := range indexOrder() {
 		src, registered := sources[name]
 		if !registered || !sourceEnabled(opts, name) {
@@ -106,7 +105,6 @@ func (m *Module) syncOnce(ctx context.Context, opts api.KnowledgeSettings) (int,
 
 // syncRun is the state of one sync.
 type syncRun struct {
-	em       contracts.Embedder
 	opts     api.KnowledgeSettings
 	mdl      string
 	existing map[string]db.KnowledgeDoc
@@ -179,7 +177,7 @@ func (m *Module) indexDoc(ctx context.Context, run *syncRun, source, mod string,
 			inputs[i] = title + "\n" + c
 		}
 	}
-	vecs, err := run.em.Embed(ctx, providerID(run.opts), run.opts.Model, inputs)
+	vecs, err := m.embedTexts(ctx, run.opts, inputs)
 	if err != nil {
 		return err
 	}

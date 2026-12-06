@@ -13,6 +13,24 @@ import (
 	"github.com/oapi-codegen/runtime"
 )
 
+// Defines values for KnowledgeSettingsEmbedProvider.
+const (
+	Ai     KnowledgeSettingsEmbedProvider = "ai"
+	Google KnowledgeSettingsEmbedProvider = "google"
+)
+
+// Valid indicates whether the value is a known member of the KnowledgeSettingsEmbedProvider enum.
+func (e KnowledgeSettingsEmbedProvider) Valid() bool {
+	switch e {
+	case Ai:
+		return true
+	case Google:
+		return true
+	default:
+		return false
+	}
+}
+
 // KnowledgeAnswer defines model for KnowledgeAnswer.
 type KnowledgeAnswer struct {
 	// Answer AI 的回答，用 [1][2] 标出处；没有 AI 时没有这一项
@@ -48,9 +66,24 @@ type KnowledgeHit struct {
 
 // KnowledgeSettings defines model for KnowledgeSettings.
 type KnowledgeSettings struct {
+	// ClearGoogleApiKey true 时清除已保存的 Google API Key
+	ClearGoogleApiKey *bool `json:"clearGoogleApiKey,omitempty"`
+
 	// DriveFolders B199。要索引的云盘文件夹，含子文件夹。只认文本、Markdown、网页、Word（docx）和 PDF。保存时只看 id
 	DriveFolders *[]KnowledgeDriveFolder `json:"driveFolders,omitempty"`
-	Enabled      bool                    `json:"enabled"`
+
+	// EmbedProvider 嵌入来源，ai 用已配置的 AI 供应商，google 直连 Google Gemini 嵌入接口；不填默认 ai
+	EmbedProvider *KnowledgeSettingsEmbedProvider `json:"embedProvider,omitempty"`
+	Enabled       bool                            `json:"enabled"`
+
+	// GoogleApiKey 只写不读。直连 Google 时的 API Key；保存时留空保留原来的
+	GoogleApiKey *string `json:"googleApiKey,omitempty"`
+
+	// GoogleApiKeySet 只读。是否已保存 Google API Key
+	GoogleApiKeySet *bool `json:"googleApiKeySet,omitempty"`
+
+	// GoogleBaseUrl 可选。Google 兼容嵌入接口地址，空表示默认 https://generativelanguage.googleapis.com/v1beta/openai
+	GoogleBaseUrl *string `json:"googleBaseUrl,omitempty"`
 
 	// Model 嵌入模型，空表示供应商的默认模型（Google 是 gemini-embedding-001，其他是 text-embedding-3-small）
 	Model string `json:"model"`
@@ -61,6 +94,9 @@ type KnowledgeSettings struct {
 	// Sources 要索引的来源，可选 notes、readlater、journal、cards
 	Sources []string `json:"sources"`
 }
+
+// KnowledgeSettingsEmbedProvider 嵌入来源，ai 用已配置的 AI 供应商，google 直连 Google Gemini 嵌入接口；不填默认 ai
+type KnowledgeSettingsEmbedProvider string
 
 // KnowledgeSourceCount defines model for KnowledgeSourceCount.
 type KnowledgeSourceCount struct {
