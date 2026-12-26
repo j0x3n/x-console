@@ -1,5 +1,24 @@
 # 接口变更记录
 
+- B268、B269（2026-12-26）：
+  - `/auth/status` 加可选字段 `elevated`。前端公共函数 `web/src/auth/ensureElevated.ts` 按它决定是否弹验证码框，替换 servers 和 watchers 里的两份实现。
+  - `ai.yaml`：`defaultPermission` 可以是 `all`。`AiModelSettings` 加可选的 `defaultHostPermission`、`maxToolTurns`，`AiModelSettingsInput` 加可选的 `maxToolTurns`（10 到 300）。`panelPermissionUntil` 保留但不再返回。`all` 和 `all_auto` 不再过期，`host_permission_until` 停用。
+  - `aiagents.yaml`：处理决定加可选的 `always`，`AiAgentDecision` 加可选的 `canAlwaysAllow`。内置 Agent 开始使用 `cliPermission`。
+  - `contracts`：加可选接口 `ToolAutoApprover` 和错误 `ErrToolLimit`，`ToolRun` 加 `AutoApprove`、`Images`。`RunTools` 到上限时返回总结文字和 `ErrToolLimit`，`MaxTurns` 为 0 时用设置 `ai.max_tool_turns`。
+  - 新设置键 `ai.max_tool_turns`、`ai.default_host_permission`。不加迁移。
+
+- B270、B272（2026-12-26）：
+  - `contracts.Files` 新增 `Images`，按归属读取 Markdown 里本站上传的图片。新增 `ReplaceUploadLinks`、`UploadLinks`。`contracts.IssueBrief` 新增 `ImageOwners`。
+  - `contracts.DriveTransfers`（`drive.transfers`）由云盘模块提供，在机器和云盘之间流式传文件。`hosts.MaxUpload` 改为引用 `contracts.MaxHostFile`，数值不变。
+  - 新增动作 `drive.transfer_from_host`、`drive.transfer_to_host`，Effect 为 Dangerous。机器会话新增工具 `host__list_drive`、`host__upload_to_drive`、`host__download_from_drive`。
+  - 批准后的机器动作、文件传输和 `agents.operate_host` 执行期间发 `ai.message_started`，会话算作正在运行。
+
+- B273、B274（2026-12-26）：
+  - 新增 AI 动作 `recipes.update`，原地修改已有菜谱。`recipes.create` 遇到同名菜谱会返回错误和已有 id，参数 `allowDuplicate` 可以强制新建。页面上的新建不受影响，自动化和 MCP 受影响。
+  - `RecipeNutrition` 增加 `high_sodium` 和 `high_fat`。同时给 `high_fat` 和 `low_fat` 时只保留 `high_fat`。
+  - 保存菜谱时去掉备注开头重复的标题行。
+  - 公共样式 `styles/ui.css`：页面直接子元素的外边距不再作用到弹窗遮罩，遮罩能盖满窗口。
+
 - 知识库直连 Google Embed（2026-12-06）：`contracts.Embedder` 加 `EmbedDirect(ctx, baseURL, apiKey, model, inputs)`，ai 模块提供实现，供知识库直连 Google Gemini 嵌入接口而不必在 AI 供应商里假配一个对话供应商。`knowledge.yaml` 的 `KnowledgeSettings` 加可选字段 `embedProvider`（`ai` / `google`，默认 `ai`）、`googleApiKey`（只写）、`googleApiKeySet`（只读）、`clearGoogleApiKey`、`googleBaseUrl`，向后兼容。密钥加密存在设置键 `knowledge.google_api_key`。
 
 - B254（2026-10-19）：仅修改基础包 `core/agentdist_test.go` 的测试时间，使用 UTC 构造过期配对码，以兼容 Windows 东八区环境。不改生产代码、API 或数据库。

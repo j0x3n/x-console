@@ -2,6 +2,15 @@
 
 正在做的一批任务有交接状态时写在这里。批次做完后把内容挪到 `docs/archive/`，这里只留下面的环境提示。
 
+## 2026-12-26 交接：B268 到 B274 已完成，未部署
+
+- 代码在 `develop`，没有带部署标记。做了什么见 [tasks-done.md](tasks-done.md)，没验证的事见 [tasks.md](tasks.md) 的“已知问题”。
+- 下一步是 B275 和 B276，都要先写规格。
+- B275（OpenCode Go）：作为模型供应商接入，服务器页显示连接状态和剩余额度。官方文档 https://opencode.ai/docs/go/ ：模型列表 `https://opencode.ai/inference/go/v1/models`，额度 `/v1/usage`，返回 rolling、weekly、monthly 三档的 status、percent、resetsAt。密钥无效回 401，密钥没有 Go 权限回 403。请求要带自己的 User-Agent 和每个会话固定的 `x-opencode-session`。各模型用哪种接口格式，要在 `https://opencode.ai/console/go#api` 查。相关代码：`modules/ai/providers.go`、`web/src/features/assistant/settings/models.ts` 的 `PROVIDER_PRESETS`、`modules/quotas`。
+- B276（出口机器上的浏览器）：现在只有流量走出口机器，浏览器固定在面板服务器。相关代码：`internal/server/browser/service.go`、`modules/watchers/egress.go`、`internal/agent/egress`、`internal/agent/docker`、`deploy/browser.Dockerfile`。代理的 `net.dial` 不允许连本机和内网地址，要另做一个只连这个容器的方法。需要出口机器有 Docker，并更新代理。
+- Windows 本机跑 `go test ./...` 有 17 条固定失败，和基线 `434a52df` 相同，在 agent/coding、focusblock、syslog、server/files、hosts、reminders、router 这几个包里。
+- `scripts/check-quick.sh` 在 CRLF 检出下跑不了，要用去掉 CR 的副本，并用 Git Bash 执行。
+
 ## 2026-10-26 工作区提示
 
 - B260 到 B263 已部署成功，QQ 邮件已恢复。过程归档见 [部署记录](archive/B260-B263-20261026.md)。

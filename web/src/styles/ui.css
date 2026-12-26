@@ -2071,15 +2071,21 @@ html {
   padding-left: var(--xc-page-x);
   padding-right: var(--xc-page-x);
 }
-.xc-page > :not(.xc-toolbar, .xc-card, .xc-page-head.empty) {
+.xc-page > :not(.xc-toolbar, .xc-card, .xc-page-head.empty, .modal-backdrop) {
   margin-left: var(--xc-page-x);
   margin-right: var(--xc-page-x);
 }
 /* 贴边的块后面、页面开头的内容，和上面空开 */
 .xc-page
   > :is(.xc-toolbar, .xc-card, .xc-page-head.empty)
-  + :not(.xc-toolbar, .xc-card),
-.xc-page > :first-child:not(.xc-toolbar, .xc-card, .xc-page-head.empty) {
+  + :not(.xc-toolbar, .xc-card, .modal-backdrop),
+.xc-page
+  > :first-child:not(
+    .xc-toolbar,
+    .xc-card,
+    .xc-page-head.empty,
+    .modal-backdrop
+  ) {
   margin-top: 20px;
 }
 /* 两段内容之间夹着贴边的块时，贴边的块和上面也空开 */

@@ -210,18 +210,23 @@ func (m *Module) generate(ctx, visible context.Context, id int64) error {
 		}
 		results := []map[string]any{}
 		pending := false
+		// refuse answers a call without running it. It is recorded like any
+		// result: a turn that also waits for a confirmation is resumed from
+		// these rows, and would wait for ever if one were missing.
+		refuse := func(use llm.ToolCall, reason string) error {
+			var effects []hostagent.Effect
+			if hostID != nil {
+				effects = []hostagent.Effect{hostagent.Classify(use.Name, use.Arguments)}
+			}
+			_, err := m.recordAction(ctx, id, use.ID, strings.ReplaceAll(use.Name, "__", "."), use.Arguments, "failed", reason, effects...)
+			results = append(results, toolResult(use.ID, reason, true))
+			return err
+		}
 		for _, use := range message.ToolCalls {
 			if guard.call(use.Name, use.Arguments) {
-				var effects []hostagent.Effect
-				if hostID != nil {
-					effects = []hostagent.Effect{hostagent.Classify(use.Name, use.Arguments)}
-				}
-				// Recorded like any result: a turn that also waits for a
-				// confirmation is resumed from these rows.
-				if _, err := m.recordAction(ctx, id, use.ID, strings.ReplaceAll(use.Name, "__", "."), use.Arguments, "failed", repeatedCall, effects...); err != nil {
+				if err := refuse(use, repeatedCall); err != nil {
 					return err
 				}
-				results = append(results, toolResult(use.ID, repeatedCall, true))
 				continue
 			}
 			if hostID != nil {
@@ -230,7 +235,9 @@ func (m *Module) generate(ctx, visible context.Context, id int64) error {
 					input = []byte("{}")
 				}
 				if !strings.HasPrefix(use.Name, "host__") {
-					results = append(results, toolResult(use.ID, "机器会话只能使用机器工具", true))
+					if err := refuse(use, "机器会话只能使用机器工具"); err != nil {
+						return err
+					}
 					continue
 				}
 				effect := hostagent.Classify(use.Name, input)
@@ -273,12 +280,16 @@ func (m *Module) generate(ctx, visible context.Context, id int64) error {
 				input = []byte("{}")
 			}
 			if !found {
-				results = append(results, toolResult(use.ID, "未知动作", true))
+				if err := refuse(use, "未知动作"); err != nil {
+					return err
+				}
 				continue
 			}
 			if panelHostActions[name] {
 				// B60: machines only through a bound agent.
-				results = append(results, toolResult(use.ID, "面板 AI 不能直接操作机器，用 agents__operate_host 交给绑定了这台机器的 Agent", true))
+				if err := refuse(use, "面板 AI 不能直接操作机器，用 agents__operate_host 交给绑定了这台机器的 Agent"); err != nil {
+					return err
+				}
 				continue
 			}
 			confirm := panelConfirm(perm, action, name)

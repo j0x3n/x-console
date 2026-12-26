@@ -210,3 +210,33 @@ func TestPanelToolLimitAndRepeats(t *testing.T) {
 		t.Fatalf("third identical write: writes=%d %+v", writes.Load(), last)
 	}
 }
+
+// A turn with a refused call and one that waits must go on after the approval.
+func TestPanelResumesAfterRefusedCallInSameTurn(t *testing.T) {
+	env, scripted, _ := panelEnv(t, withActions)
+	var c api.Conversation
+	env.MustDo("POST", "/ai/conversations", map[string]any{"permission": "manual"}, &c)
+	writes.Store(0)
+	scripted.push(func(w http.ResponseWriter) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		calls := []any{}
+		for i, name := range []string{"no__such_action", "hosts__exec", "test__write"} {
+			calls = append(calls, map[string]any{"index": i, "id": fmt.Sprintf("mixed-%d", i), "type": "function", "function": map[string]any{"name": name, "arguments": "{}"}})
+		}
+		sendEvent(w, map[string]any{"id": "mixed", "object": "chat.completion.chunk", "created": 1, "model": "test-model",
+			"choices": []any{map[string]any{"index": 0, "delta": map[string]any{"tool_calls": calls}}}})
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	})
+	scripted.push(func(w http.ResponseWriter) { streamText(w, "写好了") })
+	send(t, env, c.Id, "写一下")
+	detail := await(t, env, c.Id, func(d api.ConversationDetail) bool { return !d.Running && len(d.PendingActions) == 3 })
+	for _, a := range detail.PendingActions {
+		if a.Status == "pending" {
+			env.MustDo("POST", fmt.Sprintf("/ai/actions/%d/approve", a.Id), nil, nil)
+		}
+	}
+	await(t, env, c.Id, func(d api.ConversationDetail) bool { return !d.Running && scripted.count() == 2 })
+	if writes.Load() != 1 {
+		t.Fatalf("writes: %d", writes.Load())
+	}
+}

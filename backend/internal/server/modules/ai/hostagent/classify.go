@@ -27,6 +27,31 @@ var dangerRules = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)(?:^|[;&|\s])(?:[^\s]*/)?chmod\s+-R\s+777\s+/(?:\s|$)`),
 	regexp.MustCompile(`(?i)(?:^|[;&|\s])(?:[^\s]*/)?chown\s+-R\b[^\n]*\s+(?:/|/\*|~|/etc|/usr|/var|/home)(?:/|\s|$)`),
 	regexp.MustCompile(`(?i)>\s*/dev/sd`),
+	regexp.MustCompile(`(?i)(?:^|[;&|\s])(?:[^\s]*/)?(?:wipefs|blkdiscard)(?:\s|$)`),
+	regexp.MustCompile(`(?i)(?:^|[;&|\s"'])format(?:\.com)?\s+(?:/\S+\s+)*[a-z]:`),
+	regexp.MustCompile(`(?i)\b(?:Format-Volume|Clear-Disk|Initialize-Disk|Remove-Partition|Stop-Computer|Restart-Computer)\b`),
+	regexp.MustCompile(`(?i)(?:^|[;&|\s"'])diskpart(?:\.exe)?(?:\s|$)`),
+}
+
+// A recursive delete of a Windows drive, system directory or profile. The
+// three parts can stand in any order, also across a pipe, so they are looked
+// for separately in one statement.
+var (
+	statementEnd  = regexp.MustCompile(`[;&\n]+`)
+	windowsDelete = regexp.MustCompile(`(?i)(?:^|[|({\s"'])(?:Remove-Item|ri|rm|rd|rmdir|del|erase)(?:\s|$)`)
+	windowsDeep   = regexp.MustCompile(`(?i)\s(?:-r(?:e(?:c(?:u(?:r(?:s(?:e)?)?)?)?)?)?|-rf|-fr|/s)(?:[\s"'|:/]|$)`)
+	windowsRoot   = regexp.MustCompile(`(?i)(?:^|[\s"'=,(])(?:[a-z]:[\\/]*(?:\*(?:\.\*)?)?(?:[\s"'|,)]|$)|` +
+		`(?:[a-z]:|\$env:SystemDrive|%SystemDrive%)[\\/]+(?:Windows|Users|Program Files(?: \(x86\))?|ProgramData)(?:[\\/]+\*?)?(?:[\s"'|,)]|$)|` +
+		`(?:\$env:|%)(?:SystemDrive|SystemRoot|windir|USERPROFILE|ProgramFiles|ProgramData)%?[\\/]*\*?(?:[\s"'|,)]|$))`)
+)
+
+func wipesWindows(command string) bool {
+	for _, s := range statementEnd.Split(command, -1) {
+		if windowsDelete.MatchString(s) && windowsDeep.MatchString(s) && windowsRoot.MatchString(s) {
+			return true
+		}
+	}
+	return false
 }
 
 var simpleReads = map[string]bool{
@@ -64,6 +89,9 @@ func ClassifyCommand(command string) Effect {
 		if rule.MatchString(command) {
 			return Dangerous
 		}
+	}
+	if wipesWindows(command) {
+		return Dangerous
 	}
 	// A single & also starts another command (background in sh, a separator in cmd.exe).
 	if strings.ContainsAny(command, "><;&`\r\n\\") || strings.Contains(command, "||") || strings.Contains(command, "$(") {

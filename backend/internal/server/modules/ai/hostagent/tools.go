@@ -21,6 +21,9 @@ import (
 	"github.com/j0x3n/x-console/backend/pkg/rpc"
 )
 
+// execGrace is how long the answer may take after a command timed out.
+const execGrace = 15 * time.Second
+
 type Runner struct {
 	Deps   *module.Deps
 	HostID string
@@ -144,6 +147,10 @@ func (r Runner) Run(ctx context.Context, name string, input json.RawMessage) (an
 			out.Stdout, out.Stderr = clipOutput(out.Stdout), clipOutput(out.Stderr)
 			return out, err
 		}
+		// Without a deadline the hub gives up after 30 seconds, whatever the
+		// command was allowed. The machine ends the command itself.
+		ctx, cancel := context.WithTimeout(ctx, time.Duration(seconds)*time.Second+execGrace)
+		defer cancel()
 		var out protocol.ExecResult
 		err := r.call(ctx, protocol.CapExec, protocol.MethodExecRun, protocol.ExecParams{Command: args.Command, Cwd: args.Cwd, TimeoutSeconds: seconds}, &out)
 		out.Stdout, out.Stderr = clipOutput(out.Stdout), clipOutput(out.Stderr)
