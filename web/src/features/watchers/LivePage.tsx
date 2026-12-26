@@ -10,16 +10,12 @@ import {
 } from "lucide-react";
 import { errorMessage, wsUrl } from "../../api/client";
 import { withElevation } from "../../auth/elevation";
+import { ensureElevated } from "../../auth/ensureElevated";
 import { ErrorState, Loading } from "../../components/ui/States";
 import { useT } from "../../contexts/LanguageContext";
 import { toast } from "../../hooks/useToast";
 import { usePageCrumb } from "../../stores/page-title";
-import {
-  ensureElevated,
-  useAnswerWatcher,
-  useRunWatcher,
-  useWatcher,
-} from "./api";
+import { useAnswerWatcher, useRunWatcher, useWatcher } from "./api";
 import { toPage } from "./lib";
 import { PendingCard } from "./WatcherPage";
 import "./i18n";

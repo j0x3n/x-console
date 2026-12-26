@@ -297,6 +297,7 @@ export function useAnswerDecision() {
     }: {
       id: string;
       approve?: boolean;
+      always?: boolean;
       answer?: string;
     }) =>
       withElevation(() =>

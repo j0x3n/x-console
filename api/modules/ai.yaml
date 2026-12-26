@@ -802,7 +802,7 @@ components:
         panelPermissionUntil:
           type: string
           format: date-time
-          description: B60。panelPermission 是 all 时，到这个时间没有新消息就回到 manual
+          description: B268 起不再返回。“全部允许”长期有效
         model: { type: string, description: B60。这个对话用的模型，空表示默认 }
         effort: { type: string, description: B60。这个对话的思考程度，空表示默认 }
         createdAt: { type: string, format: date-time }
@@ -812,7 +812,7 @@ components:
       enum: [manual, write, all]
       description: |
         B60。面板 AI 对话的权限档。manual：写入、删除、高危都要确认；write：普通写入自动执行，删除和高危要确认；
-        all：全部自动执行，切换要提升权限，只在内存里，2 小时没有新消息或服务重启后回到 manual
+        all：全部自动执行，长期有效（B268）。只有从“不是全部允许”改成 all 时要提升权限，默认已经是 all 时不用
     AiConversationSettings:
       type: object
       properties:
@@ -994,10 +994,9 @@ components:
           type: boolean
           description: 上次调用时接口不认 reasoning_effort，已自动去掉重试
         confirmAllWrites: { type: boolean }
-        defaultPermission:
-          type: string
-          enum: [manual, write]
-          description: B60。新对话的默认权限档，all 不能当默认
+        defaultPermission: { $ref: "#/components/schemas/AiPermission" }
+        defaultHostPermission: { $ref: "#/components/schemas/HostAgentPermission" }
+        maxToolTurns: { type: integer, description: B269。一次回复里模型最多调用几轮工具 }
         modelsDevSyncedAt: { type: string, format: date-time, description: 上次从 models.dev 同步规格的时间 }
         legacyAnthropic:
           type: boolean
@@ -1014,9 +1013,8 @@ components:
         reasoningEffort: { $ref: "#/components/schemas/ReasoningEffort" }
         fastReasoningEffort: { $ref: "#/components/schemas/ReasoningEffort" }
         confirmAllWrites: { type: boolean }
-        defaultPermission:
-          type: string
-          enum: [manual, write]
+        defaultPermission: { $ref: "#/components/schemas/AiPermission" }
+        maxToolTurns: { type: integer, minimum: 10, maximum: 300, description: B269。不传表示不改 }
     AiUsage:
       type: object
       required: [month, calls, inputTokens, outputTokens, byModel]
@@ -1100,7 +1098,7 @@ components:
         costEstimated: { type: boolean }
     HostAgentPermission:
       type: string
-      description: B33。confirm 每步确认；read_auto 只读命令自动执行；all_auto 全部自动（高危命令仍要确认）
+      description: B33。confirm 每步确认；read_auto 只读命令自动执行；all_auto 全部自动（高危命令仍要确认）。B268 起 all_auto 长期有效
       enum: [confirm, read_auto, all_auto]
     AiWebSearchMode:
       type: string

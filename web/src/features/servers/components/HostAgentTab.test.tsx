@@ -196,4 +196,49 @@ describe("host Agent tab", () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(api.calls.filter((c) => c.method === "PUT")).toHaveLength(1);
   });
+
+  // B268：新会话用上次选的权限，不用再切一次。
+  it("starts a new conversation in the default permission", async () => {
+    api.routes.set("GET /ai/host-agent/h1/conversations", () => ({
+      status: 200,
+      body: [],
+    }));
+    api.routes.set("GET /ai/model-settings", () => ({
+      status: 200,
+      body: {
+        agent: { providerId: 1, model: "tools" },
+        defaultHostPermission: "all_auto",
+      },
+    }));
+    api.routes.set("POST /ai/host-agent/h1/conversations", () => ({
+      status: 201,
+      body: {
+        id: 7,
+        title: "",
+        hostId: "h1",
+        permission: "all_auto",
+        createdAt: at,
+        updatedAt: at,
+      },
+    }));
+    api.routes.set("POST /ai/conversations/7/messages", () => ({
+      status: 202,
+    }));
+    renderTab();
+    await waitFor(() =>
+      expect((screen.getByLabelText("权限") as HTMLSelectElement).value).toBe(
+        "all_auto",
+      ),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "看看为什么磁盘快满了" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "发送" }));
+    await waitFor(() =>
+      expect(
+        api.calls.some((c) => c.path === "/ai/conversations/7/messages"),
+      ).toBe(true),
+    );
+    expect(api.calls.some((c) => c.method === "PUT")).toBe(false);
+  });
 });

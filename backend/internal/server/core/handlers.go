@@ -64,7 +64,11 @@ func (h *Handlers) GetAuthStatus(w http.ResponseWriter, r *http.Request) {
 		out.Authenticated = true
 		out.Username = &s.Username
 		out.TotpEnabled = &enabled
-		if s.Elevated() {
+		// The web app asks this before it opens a socket, which cannot show
+		// the verification prompt itself (B268).
+		elevated := s.Elevated()
+		out.Elevated = &elevated
+		if elevated {
 			out.ElevatedUntil = s.ElevatedUntil
 		}
 	}

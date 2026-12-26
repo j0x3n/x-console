@@ -1,6 +1,9 @@
 package contracts
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
 // ---- B47 AI agents ----
 
@@ -120,6 +123,16 @@ type ToolRun struct {
 	// Images go with the first user message (B270).
 	Images []ChatImage
 }
+
+// ToolAutoApprover is optionally implemented by a ToolDecider that can start
+// approving while the job runs (B268, "always allow this agent").
+type ToolAutoApprover interface {
+	AutoApproved() bool
+}
+
+// ErrToolLimit comes with the model's summary when RunTools stopped at the
+// tool call limit (B269): the job is not finished.
+var ErrToolLimit = errors.New("工具调用次数到了上限")
 
 // ToolRunner is provided by M12 (B47): it lets a model call the actions
 // the access level allows until it answers without a tool call.

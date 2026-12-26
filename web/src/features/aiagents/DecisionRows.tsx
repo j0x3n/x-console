@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { MessageCircleQuestion, Send, ShieldQuestion } from "lucide-react";
 import { errorMessage } from "../../api/client";
+import { confirmAction } from "../../components/ui/ConfirmDialog";
 import { useLanguage, useT } from "../../contexts/LanguageContext";
 import { toast } from "../../hooks/useToast";
 import { relativeTime } from "../../lib/time";
@@ -28,7 +29,10 @@ export function DecisionRow({ decision: d }: { decision: AiAgentDecision }) {
   const answer = useAnswerDecision();
   const [writing, setWriting] = useState(false);
   const [text, setText] = useState("");
-  const send = (body: { approve?: boolean; answer?: string }, done: string) =>
+  const send = (
+    body: { approve?: boolean; always?: boolean; answer?: string },
+    done: string,
+  ) =>
     answer.mutate(
       { id: d.id, ...body },
       {
@@ -36,6 +40,17 @@ export function DecisionRow({ decision: d }: { decision: AiAgentDecision }) {
         onError: (e) => toast({ message: errorMessage(e), tone: "error" }),
       },
     );
+  // B268：批准这一次，并把 Agent 改成不再确认。
+  const allowAlways = async () => {
+    const ok = await confirmAction({
+      title: t("Stop asking for this agent?"),
+      description: t(
+        "It will run deletes and risky actions without asking. Destructive commands still ask.",
+      ),
+      confirmLabel: t("Always allow this agent"),
+    });
+    if (ok) send({ approve: true, always: true }, "Approved");
+  };
   const question = d.kind === "question";
   const Icon = question ? MessageCircleQuestion : ShieldQuestion;
   const meta = [d.agentName, d.issueKey, relativeTime(d.createdAt, language)]
@@ -94,6 +109,15 @@ export function DecisionRow({ decision: d }: { decision: AiAgentDecision }) {
             >
               {t("Reject")}
             </button>
+            {d.canAlwaysAllow && (
+              <button
+                className="xc-btn small"
+                disabled={answer.isPending}
+                onClick={() => void allowAlways()}
+              >
+                {t("Always allow this agent")}
+              </button>
+            )}
             <button
               className="xc-btn small primary"
               disabled={answer.isPending}

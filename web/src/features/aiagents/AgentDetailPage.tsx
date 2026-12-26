@@ -159,6 +159,16 @@ export default function AgentDetailPage() {
                 <>
                   <dt>{t("Access")}</dt>
                   <dd>{t(ACCESS_LABEL[a.access] ?? a.access)}</dd>
+                  <dt>{t("Confirmation")}</dt>
+                  <dd>
+                    {a.cliPermission === "full" ? (
+                      <span className="xc-badge warn">
+                        {t("No confirmation")}
+                      </span>
+                    ) : (
+                      t("Needs confirmation")
+                    )}
+                  </dd>
                 </>
               ) : (
                 <>

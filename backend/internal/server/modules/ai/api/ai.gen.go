@@ -75,42 +75,6 @@ func (e AiModelSpecSource) Valid() bool {
 	}
 }
 
-// Defines values for AiModelSettingsDefaultPermission.
-const (
-	AiModelSettingsDefaultPermissionManual AiModelSettingsDefaultPermission = "manual"
-	AiModelSettingsDefaultPermissionWrite  AiModelSettingsDefaultPermission = "write"
-)
-
-// Valid indicates whether the value is a known member of the AiModelSettingsDefaultPermission enum.
-func (e AiModelSettingsDefaultPermission) Valid() bool {
-	switch e {
-	case AiModelSettingsDefaultPermissionManual:
-		return true
-	case AiModelSettingsDefaultPermissionWrite:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for AiModelSettingsInputDefaultPermission.
-const (
-	AiModelSettingsInputDefaultPermissionManual AiModelSettingsInputDefaultPermission = "manual"
-	AiModelSettingsInputDefaultPermissionWrite  AiModelSettingsInputDefaultPermission = "write"
-)
-
-// Valid indicates whether the value is a known member of the AiModelSettingsInputDefaultPermission enum.
-func (e AiModelSettingsInputDefaultPermission) Valid() bool {
-	switch e {
-	case AiModelSettingsInputDefaultPermissionManual:
-		return true
-	case AiModelSettingsInputDefaultPermissionWrite:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for AiPermission.
 const (
 	AiPermissionAll    AiPermission = "all"
@@ -549,7 +513,7 @@ type AiConversationSettings struct {
 	Model *string `json:"model,omitempty"`
 
 	// Permission B60。面板 AI 对话的权限档。manual：写入、删除、高危都要确认；write：普通写入自动执行，删除和高危要确认；
-	// all：全部自动执行，切换要提升权限，只在内存里，2 小时没有新消息或服务重启后回到 manual
+	// all：全部自动执行，长期有效（B268）。只有从“不是全部允许”改成 all 时要提升权限，默认已经是 all 时不用
 	Permission *AiPermission `json:"permission,omitempty"`
 }
 
@@ -620,9 +584,13 @@ type AiModelSettings struct {
 	Agent            *ModelRef `json:"agent,omitempty"`
 	ConfirmAllWrites bool      `json:"confirmAllWrites"`
 
-	// DefaultPermission B60。新对话的默认权限档，all 不能当默认
-	DefaultPermission *AiModelSettingsDefaultPermission `json:"defaultPermission,omitempty"`
-	Fast              *ModelRef                         `json:"fast,omitempty"`
+	// DefaultHostPermission B33。confirm 每步确认；read_auto 只读命令自动执行；all_auto 全部自动（高危命令仍要确认）。B268 起 all_auto 长期有效
+	DefaultHostPermission *HostAgentPermission `json:"defaultHostPermission,omitempty"`
+
+	// DefaultPermission B60。面板 AI 对话的权限档。manual：写入、删除、高危都要确认；write：普通写入自动执行，删除和高危要确认；
+	// all：全部自动执行，长期有效（B268）。只有从“不是全部允许”改成 all 时要提升权限，默认已经是 all 时不用
+	DefaultPermission *AiPermission `json:"defaultPermission,omitempty"`
+	Fast              *ModelRef     `json:"fast,omitempty"`
 
 	// FastReasoningEffort B32。思考程度，off 表示不传 reasoning_effort
 	FastReasoningEffort ReasoningEffort `json:"fastReasoningEffort"`
@@ -632,6 +600,9 @@ type AiModelSettings struct {
 
 	// MailTriage B223。邮件分拣用的 Jev 模型。不设时仍用快速模型做整封分拣
 	MailTriage *ModelRef `json:"mailTriage,omitempty"`
+
+	// MaxToolTurns B269。一次回复里模型最多调用几轮工具
+	MaxToolTurns *int `json:"maxToolTurns,omitempty"`
 
 	// ModelsDevSyncedAt 上次从 models.dev 同步规格的时间
 	ModelsDevSyncedAt *time.Time `json:"modelsDevSyncedAt,omitempty"`
@@ -643,15 +614,15 @@ type AiModelSettings struct {
 	ReasoningUnsupported bool `json:"reasoningUnsupported"`
 }
 
-// AiModelSettingsDefaultPermission B60。新对话的默认权限档，all 不能当默认
-type AiModelSettingsDefaultPermission string
-
 // AiModelSettingsInput defines model for AiModelSettingsInput.
 type AiModelSettingsInput struct {
 	// Agent 传 null 表示清空
-	Agent             *ModelRef                              `json:"agent,omitempty"`
-	ConfirmAllWrites  *bool                                  `json:"confirmAllWrites,omitempty"`
-	DefaultPermission *AiModelSettingsInputDefaultPermission `json:"defaultPermission,omitempty"`
+	Agent            *ModelRef `json:"agent,omitempty"`
+	ConfirmAllWrites *bool     `json:"confirmAllWrites,omitempty"`
+
+	// DefaultPermission B60。面板 AI 对话的权限档。manual：写入、删除、高危都要确认；write：普通写入自动执行，删除和高危要确认；
+	// all：全部自动执行，长期有效（B268）。只有从“不是全部允许”改成 all 时要提升权限，默认已经是 all 时不用
+	DefaultPermission *AiPermission `json:"defaultPermission,omitempty"`
 
 	// Fast 传 null 表示清空
 	Fast *ModelRef `json:"fast,omitempty"`
@@ -662,12 +633,12 @@ type AiModelSettingsInput struct {
 	// MailTriage B223。传 null 表示清空。不传这个字段表示不改
 	MailTriage *ModelRef `json:"mailTriage,omitempty"`
 
+	// MaxToolTurns B269。不传表示不改
+	MaxToolTurns *int `json:"maxToolTurns,omitempty"`
+
 	// ReasoningEffort B32。思考程度，off 表示不传 reasoning_effort
 	ReasoningEffort *ReasoningEffort `json:"reasoningEffort,omitempty"`
 }
-
-// AiModelSettingsInputDefaultPermission defines model for AiModelSettingsInput.DefaultPermission.
-type AiModelSettingsInputDefaultPermission string
 
 // AiModelSpecInput defines model for AiModelSpecInput.
 type AiModelSpecInput struct {
@@ -679,7 +650,7 @@ type AiModelSpecInput struct {
 }
 
 // AiPermission B60。面板 AI 对话的权限档。manual：写入、删除、高危都要确认；write：普通写入自动执行，删除和高危要确认；
-// all：全部自动执行，切换要提升权限，只在内存里，2 小时没有新消息或服务重启后回到 manual
+// all：全部自动执行，长期有效（B268）。只有从“不是全部允许”改成 all 时要提升权限，默认已经是 all 时不用
 type AiPermission string
 
 // AiProvider defines model for AiProvider.
@@ -939,13 +910,13 @@ type Conversation struct {
 	Model *string `json:"model,omitempty"`
 
 	// PanelPermission B60。面板 AI 对话的权限档。manual：写入、删除、高危都要确认；write：普通写入自动执行，删除和高危要确认；
-	// all：全部自动执行，切换要提升权限，只在内存里，2 小时没有新消息或服务重启后回到 manual
+	// all：全部自动执行，长期有效（B268）。只有从“不是全部允许”改成 all 时要提升权限，默认已经是 all 时不用
 	PanelPermission *AiPermission `json:"panelPermission,omitempty"`
 
-	// PanelPermissionUntil B60。panelPermission 是 all 时，到这个时间没有新消息就回到 manual
+	// PanelPermissionUntil B268 起不再返回。“全部允许”长期有效
 	PanelPermissionUntil *time.Time `json:"panelPermissionUntil,omitempty"`
 
-	// Permission B33。confirm 每步确认；read_auto 只读命令自动执行；all_auto 全部自动（高危命令仍要确认）
+	// Permission B33。confirm 每步确认；read_auto 只读命令自动执行；all_auto 全部自动（高危命令仍要确认）。B268 起 all_auto 长期有效
 	Permission *HostAgentPermission `json:"permission,omitempty"`
 
 	// Title 第一条消息的开头，空对话为空字符串
@@ -965,7 +936,7 @@ type ConversationDetail struct {
 	Running bool `json:"running"`
 }
 
-// HostAgentPermission B33。confirm 每步确认；read_auto 只读命令自动执行；all_auto 全部自动（高危命令仍要确认）
+// HostAgentPermission B33。confirm 每步确认；read_auto 只读命令自动执行；all_auto 全部自动（高危命令仍要确认）。B268 起 all_auto 长期有效
 type HostAgentPermission string
 
 // Message defines model for Message.
@@ -1077,7 +1048,7 @@ type CreateAiConversationJSONBody struct {
 	Model *string `json:"model,omitempty"`
 
 	// Permission B60。面板 AI 对话的权限档。manual：写入、删除、高危都要确认；write：普通写入自动执行，删除和高危要确认；
-	// all：全部自动执行，切换要提升权限，只在内存里，2 小时没有新消息或服务重启后回到 manual
+	// all：全部自动执行，长期有效（B268）。只有从“不是全部允许”改成 all 时要提升权限，默认已经是 all 时不用
 	Permission *AiPermission `json:"permission,omitempty"`
 	Title      *string       `json:"title,omitempty"`
 }
@@ -1098,13 +1069,13 @@ type SendAiMessageJSONBody struct {
 
 // SetAiConversationPermissionJSONBody defines parameters for SetAiConversationPermission.
 type SetAiConversationPermissionJSONBody struct {
-	// Mode B33。confirm 每步确认；read_auto 只读命令自动执行；all_auto 全部自动（高危命令仍要确认）
+	// Mode B33。confirm 每步确认；read_auto 只读命令自动执行；all_auto 全部自动（高危命令仍要确认）。B268 起 all_auto 长期有效
 	Mode HostAgentPermission `json:"mode"`
 }
 
 // CreateHostAgentConversationJSONBody defines parameters for CreateHostAgentConversation.
 type CreateHostAgentConversationJSONBody struct {
-	// Mode B33。confirm 每步确认；read_auto 只读命令自动执行；all_auto 全部自动（高危命令仍要确认）
+	// Mode B33。confirm 每步确认；read_auto 只读命令自动执行；all_auto 全部自动（高危命令仍要确认）。B268 起 all_auto 长期有效
 	Mode  *HostAgentPermission `json:"mode,omitempty"`
 	Title *string              `json:"title,omitempty"`
 }

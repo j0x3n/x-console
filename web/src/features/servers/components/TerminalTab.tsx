@@ -13,7 +13,8 @@ import { withElevation } from "../../../auth/elevation";
 import { useT } from "../../../contexts/LanguageContext";
 import { toast } from "../../../hooks/useToast";
 import { usePreferencesStore } from "../../../stores/preferences-store";
-import { ensureElevated, type HostDetail } from "../api";
+import { ensureElevated } from "../../../auth/ensureElevated";
+import type { HostDetail } from "../api";
 import {
   fitSession,
   leaveSession,

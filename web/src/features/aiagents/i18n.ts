@@ -91,8 +91,18 @@ registerZh({
   Instructions: "固定说明",
   "Put at the top of every task. For example: You are the backend developer. Only change the backend folder and run go test before you finish.":
     "每个任务都放在最前面。比如：你是后端开发，只改 backend 目录，做完前跑 go test。",
-  "The same rules as API tokens. Running commands, power and settings are never available.":
-    "和 API 令牌的规则一样。执行命令、开关机和设置永远不开放。",
+  "The same scopes as API tokens. Commands and device control follow the confirmation setting below.":
+    "读写范围和 API 令牌相同。执行命令和控制设备按下面的操作确认处理。",
+  Confirmation: "操作确认",
+  "Needs confirmation": "需要确认",
+  "Deletes and risky actions ask you first.": "删除和高危操作先问你。",
+  "No confirmation": "不确认",
+  "Deletes and risky actions run directly. Destructive commands still ask.":
+    "删除和高危操作直接执行，毁坏性命令仍需确认。",
+  "Always allow this agent": "以后都允许这个 Agent",
+  "Stop asking for this agent?": "以后都允许这个 Agent？",
+  "It will run deletes and risky actions without asking. Destructive commands still ask.":
+    "它执行删除和高危操作时不再问你。毁坏性命令仍需确认。",
   "Default machine": "默认机器",
   "The repository's machine": "仓库所在的机器",
   "Only machines that can run Claude Code or Codex.":

@@ -91,7 +91,9 @@ function AgentView({
       : (conversations[0]?.id ?? null),
   );
   // B184：还没发消息时选的权限按机器记在全局，切走再回来还在
-  const draftMode = useHostDraftMode((s) => s.modes[host.id] ?? "confirm");
+  // 没选过时用默认权限，也就是上次切换到的那个（B268）。
+  const draftMode = useHostDraftMode((s) => s.modes[host.id]);
+  const clearDraftMode = useHostDraftMode((s) => s.clear);
   const setDraftModeFor = useHostDraftMode((s) => s.set);
   const setDraftMode = (mode: HostAgentPermission) =>
     setDraftModeFor(host.id, mode);
@@ -133,9 +135,9 @@ function AgentView({
 
   const mode: HostAgentPermission = selected
     ? (detail.data?.conversation.permission ?? "confirm")
-    : draftMode;
+    : (draftMode ?? models.data?.defaultHostPermission ?? "confirm");
 
-  // B184：权限存在服务端，离开页面不再改回。“全部自动”2 小时没有新消息由服务端改回每步确认。
+  // B184：权限存在服务端，离开页面不再改回。“全部自动”长期有效。
 
   const running = !!detail.data?.running || sending;
   const tools = useMemo(
@@ -164,13 +166,13 @@ function AgentView({
 
   const changeMode = async (next: HostAgentPermission) => {
     if (next === mode) return;
+    // 默认已经是全部自动时不用再确认一次（B268）。
     if (
       next === "all_auto" &&
+      models.data?.defaultHostPermission !== "all_auto" &&
       !(await confirmAction({
         title: t("Run everything without asking?"),
-        description: t(
-          "Dangerous commands still need your confirmation. It goes back to confirming each step after 2 hours without a new message.",
-        ),
+        description: t("Dangerous commands still need your confirmation."),
         confirmLabel: t("Run everything"),
       }))
     )
@@ -183,6 +185,7 @@ function AgentView({
     setPermission.mutate(
       { id, mode: next },
       {
+        onSuccess: () => clearDraftMode(host.id),
         onError: (err) => toast({ message: errorMessage(err), tone: "error" }),
       },
     );
@@ -199,8 +202,9 @@ function AgentView({
       if (id == null) {
         const created = await create.mutateAsync();
         id = created.id;
-        if (draftMode !== "confirm")
+        if (draftMode && draftMode !== created.permission)
           await setPermission.mutateAsync({ id, mode: draftMode });
+        clearDraftMode(host.id);
         setSelected(id);
       }
       await unwrap(

@@ -5,8 +5,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { invalidateOn } from "../../api/events";
-import { API_BASE, ApiError, createApi, unwrap } from "../../api/client";
-import { coreApi } from "../../api/core";
+import { API_BASE, createApi, unwrap } from "../../api/client";
 import type { components, paths } from "../../api/gen/watchers";
 import { withElevation } from "../../auth/elevation";
 
@@ -213,15 +212,4 @@ export function useDeleteRunShots() {
 /** 截图地址。 */
 export function shotUrl(id: number) {
   return `${API_BASE}/watchers/shots/${id}`;
-}
-
-/** 接管页面要先验证过，WebSocket 自己弹不出验证码框。 */
-export async function ensureElevated(): Promise<void> {
-  const status = await unwrap(coreApi.GET("/auth/status"));
-  const until = status.elevatedUntil
-    ? new Date(status.elevatedUntil).getTime()
-    : 0;
-  if (until - Date.now() < 10_000) {
-    throw new ApiError(403, "elevation_required", "需要再次验证");
-  }
 }

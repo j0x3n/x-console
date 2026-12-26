@@ -216,6 +216,9 @@ type AiAgentDecision struct {
 	AgentId   *int64  `json:"agentId,omitempty"`
 	AgentName *string `json:"agentName,omitempty"`
 
+	// CanAlwaysAllow B268。可以传 always。内置 Agent 的权限请求才为真
+	CanAlwaysAllow *bool `json:"canAlwaysAllow,omitempty"`
+
 	// ConversationId AI 助手会话里的动作才有
 	ConversationId *int64    `json:"conversationId,omitempty"`
 	CreatedAt      time.Time `json:"createdAt"`
@@ -370,6 +373,8 @@ type RemoteRepo struct {
 
 // AnswerAiAgentDecisionJSONBody defines parameters for AnswerAiAgentDecision.
 type AnswerAiAgentDecisionJSONBody struct {
+	// Always B268。批准这一次，并把内置 Agent 改成不再确认（cliPermission=full）。要提升权限
+	Always  *bool   `json:"always,omitempty"`
 	Answer  *string `json:"answer,omitempty"`
 	Approve *bool   `json:"approve,omitempty"`
 }

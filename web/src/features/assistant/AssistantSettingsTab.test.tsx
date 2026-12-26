@@ -205,6 +205,8 @@ describe("AI settings", () => {
       // B60：没选过默认权限时按原来的开关，关着就是“写入”
       defaultPermission: "write",
       confirmAllWrites: false,
+      // B269：没设过时是 100 轮
+      maxToolTurns: 100,
     });
     // 没配笔记 AI 时不显示笔记卡片。
     expect(screen.queryByText("自动起标题")).toBeNull();

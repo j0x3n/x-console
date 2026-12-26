@@ -28,9 +28,6 @@ type Module struct {
 	mu       sync.Mutex
 	reasonMu sync.Mutex
 	running  map[int64]*generation
-	// panelAll holds the panel conversations switched to "all" (B60), with
-	// their last message. It is never stored: a restart goes back to manual.
-	panelAll map[int64]time.Time
 	// lastAgent is the agent a panel conversation last asked to operate a
 	// machine (B60), picked again when several are bound.
 	lastAgent   map[int64]int64
@@ -42,7 +39,7 @@ type generation struct{ cancel context.CancelFunc }
 var _ api.ServerInterface = (*Module)(nil)
 
 func New(d *module.Deps) (module.Module, error) {
-	m := &Module{d: d, q: db.New(d.DB), running: map[int64]*generation{}, panelAll: map[int64]time.Time{}, lastAgent: map[int64]int64{}, actionLocks: map[int64]*sync.Mutex{}, now: time.Now}
+	m := &Module{d: d, q: db.New(d.DB), running: map[int64]*generation{}, lastAgent: map[int64]int64{}, actionLocks: map[int64]*sync.Mutex{}, now: time.Now}
 	m.llm = llm.New(m.resolveLLM, m.recordLLM, m.markReasoningUnsupported)
 	module.Provide[brief.Polisher](d.Registry, brief.PolisherKey, m)
 	module.Provide[contracts.LLM](d.Registry, contracts.LLMKey, m)

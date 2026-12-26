@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"reflect"
@@ -47,16 +48,22 @@ func (m *Module) modelSettings(ctx context.Context) (api.AiModelSettings, error)
 	if err := optionalSetting(ctx, m, confirmSetting, &out.ConfirmAllWrites); err != nil {
 		return out, err
 	}
-	// B60: until a default level is chosen, the old "confirm all writes"
-	// switch decides it, so nothing changes for existing setups.
-	def := api.AiModelSettingsDefaultPermission(permWrite)
-	if out.ConfirmAllWrites {
-		def = api.AiModelSettingsDefaultPermission(permManual)
-	}
-	if err := optionalSetting(ctx, m, defaultPermissionSetting, &def); err != nil {
+	def, err := m.defaultPermission(ctx)
+	if err != nil {
 		return out, err
 	}
-	out.DefaultPermission = &def
+	perm := api.AiPermission(def)
+	out.DefaultPermission = &perm
+	hostMode, err := m.defaultHostPermission(ctx)
+	if err != nil {
+		return out, err
+	}
+	out.DefaultHostPermission = &hostMode
+	turns, err := m.maxToolTurns(ctx)
+	if err != nil {
+		return out, err
+	}
+	out.MaxToolTurns = &turns
 	if err := optionalSetting(ctx, m, "ai.modelsdev_synced_at", &out.ModelsDevSyncedAt); err != nil {
 		return out, err
 	}
@@ -209,12 +216,20 @@ func (m *Module) PutAiModelSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if body.DefaultPermission != nil {
-		// B60: "all" is never a default; it needs elevation each time.
-		if p := string(*body.DefaultPermission); p != permManual && p != permWrite {
-			httpx.Fail(w, r, httpx.Invalid("默认权限只能是手动或写入"))
+		if !body.DefaultPermission.Valid() {
+			httpx.Fail(w, r, httpx.Invalid("默认权限只能是 manual、write 或 all"))
 			return
 		}
 		if m.fail(w, r, setAISetting(ctx, tx, defaultPermissionSetting, body.DefaultPermission)) {
+			return
+		}
+	}
+	if body.MaxToolTurns != nil {
+		if n := *body.MaxToolTurns; n < minToolTurns || n > maxToolTurnsLimit {
+			httpx.Fail(w, r, httpx.Invalid(fmt.Sprintf("工具调用上限要在 %d 到 %d 之间", minToolTurns, maxToolTurnsLimit)))
+			return
+		}
+		if m.fail(w, r, setAISetting(ctx, tx, maxToolTurnsSetting, body.MaxToolTurns)) {
 			return
 		}
 	}

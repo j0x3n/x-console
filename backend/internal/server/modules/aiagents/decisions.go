@@ -20,6 +20,7 @@ import (
 type decisionReply struct {
 	session *auth.Session
 	approve bool
+	always  bool
 	answer  string
 }
 
@@ -87,8 +88,12 @@ func (o *runObserver) ConfirmTool(ctx context.Context, name string, input json.R
 	if r.session != nil {
 		ctx = auth.WithSession(ctx, r.session)
 	}
+	o.always = o.always || r.always
 	return ctx, r.approve, nil
 }
+
+// AutoApproved implements contracts.ToolAutoApprover.
+func (o *runObserver) AutoApproved() bool { return o.always }
 func (o *runObserver) AskUser(ctx context.Context, q contracts.ToolQuestion) (string, error) {
 	r, err := o.waitDecision(ctx, "question", q, false)
 	return r.answer, err
@@ -96,7 +101,7 @@ func (o *runObserver) AskUser(ctx context.Context, q contracts.ToolQuestion) (st
 
 func (m *Module) ListAiAgentDecisions(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	rows, err := m.d.DB.QueryContext(ctx, `SELECT d.id,d.run_id,r.agent_id,a.name,r.issue_key,d.kind,d.title,d.detail,d.options,d.created_at FROM ai_agent_decisions d JOIN ai_agent_runs r ON r.id=d.run_id JOIN ai_agents a ON a.id=r.agent_id WHERE d.status='pending' ORDER BY d.id`)
+	rows, err := m.d.DB.QueryContext(ctx, `SELECT d.id,d.run_id,r.agent_id,a.name,r.issue_key,d.kind,d.title,d.detail,d.options,d.created_at,a.kind,a.cli_permission FROM ai_agent_decisions d JOIN ai_agent_runs r ON r.id=d.run_id JOIN ai_agents a ON a.id=r.agent_id WHERE d.status='pending' ORDER BY d.id`)
 	if err != nil {
 		httpx.Fail(w, r, err)
 		return
@@ -105,9 +110,13 @@ func (m *Module) ListAiAgentDecisions(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var x api.AiAgentDecision
 		var id, run, agent int64
-		var name, key, detail, options string
-		if err = rows.Scan(&id, &run, &agent, &name, &key, &x.Kind, &x.Title, &detail, &options, &x.CreatedAt); err != nil {
+		var name, key, detail, options, agentKind, permission string
+		if err = rows.Scan(&id, &run, &agent, &name, &key, &x.Kind, &x.Title, &detail, &options, &x.CreatedAt, &agentKind, &permission); err != nil {
 			break
+		}
+		if x.Kind == api.Permission && agentKind == kindBuiltin && permission != "full" {
+			always := true
+			x.CanAlwaysAllow = &always
 		}
 		x.Id = decisionID(run, id)
 		x.RunId = &run
@@ -233,6 +242,15 @@ func (m *Module) answerDecision(ctx context.Context, key string, body api.Answer
 	if ch == nil && !task.Valid {
 		return httpx.ErrConflict
 	}
+	if body.Always != nil && *body.Always {
+		if !reply.approve {
+			return httpx.Invalid("只有批准时能选“以后都允许”")
+		}
+		if err := m.allowAlways(ctx, run); err != nil {
+			return err
+		}
+		reply.always = true
+	}
 	if task.Valid {
 		c, ok := module.Lookup[contracts.CodingControl](m.d.Registry, contracts.CodingControlKey)
 		if !ok {
@@ -250,6 +268,28 @@ func (m *Module) answerDecision(ctx context.Context, key string, body api.Answer
 	}
 	m.d.Bus.Publish("ai_agent.decision", map[string]any{"id": key})
 	return nil
+}
+
+// allowAlways turns the built-in agent of a run to "never ask" (B268). Like
+// choosing it in the agent's settings, it needs a verification.
+func (m *Module) allowAlways(ctx context.Context, run int64) error {
+	var id int64
+	var kind string
+	if err := m.d.DB.QueryRowContext(ctx, "SELECT a.id,a.kind FROM ai_agent_runs r JOIN ai_agents a ON a.id=r.agent_id WHERE r.id=?", run).Scan(&id, &kind); err != nil {
+		return err
+	}
+	if kind != kindBuiltin {
+		return httpx.Invalid("只有内置 Agent 可以在这里改确认方式")
+	}
+	if err := auth.RequireElevated(ctx); err != nil {
+		return err
+	}
+	_, err := m.d.DB.ExecContext(ctx, "UPDATE ai_agents SET cli_permission='full',updated_at=? WHERE id=?", m.now(), id)
+	m.d.Audit.Record(ctx, "ai_agent.update", strconv.FormatInt(id, 10), map[string]any{"cliPermission": "full"}, err)
+	if err == nil {
+		m.publishAgent(ctx, id)
+	}
+	return err
 }
 
 func (m *Module) notificationAction(ctx context.Context, id string) error {

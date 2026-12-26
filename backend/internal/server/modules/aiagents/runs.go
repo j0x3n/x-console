@@ -69,6 +69,9 @@ func (m *Module) appendRunEvent(ctx context.Context, id int64, kind, text, tool 
 type runObserver struct {
 	m  *Module
 	id int64
+	// always is set when the user allows this agent everything while the run
+	// waits (B268). Only the run's own goroutine uses it.
+	always bool
 }
 
 func (o *runObserver) RecordToolEvent(ctx context.Context, kind, text, tool string, ok bool) {

@@ -25,7 +25,8 @@ import (
 
 const systemPrompt = `你是 X Console 助手。用户是这个面板的唯一主人。可用工具由面板提供。
 先读现有数据再改，避免重复创建。可直接执行读取、新建和修改。删除和高危操作按面板确认流程处理。
-排期按用户时区从今天开始，跳过周末，除非用户另有要求。完成后用简短中文列出改动，并附面板内路径。`
+排期按用户时区从今天开始，跳过周末，除非用户另有要求。完成后用简短中文列出改动，并附面板内路径。
+` + toolRules
 
 func (m *Module) tools(ctx context.Context) []llm.Tool {
 	all := m.d.Actions.List(ctx)
@@ -79,7 +80,7 @@ func (m *Module) history(ctx context.Context, id int64) ([]llm.Message, error) {
 					raw, _ := json.Marshal(value)
 					content = string(raw)
 				}
-				out = append(out, llm.Message{Role: "tool", ToolCallID: stringValue(block["tool_use_id"]), Content: content})
+				out = append(out, llm.Message{Role: "tool", ToolCallID: stringValue(block["tool_use_id"]), Content: clipToolResult(content)})
 			}
 		}
 		if msg.Content != "" || len(msg.ToolCalls) > 0 {
@@ -151,35 +152,34 @@ func (m *Module) generate(ctx, visible context.Context, id int64) error {
 	hostID := row.HostID
 	// B60: the conversation's own model and effort.
 	ctx, visible = convContext(ctx, row), convContext(visible, row)
-	perm, _ := m.panelPermission(row)
+	perm := panelPermission(row)
 	prompt, tools := m.panelSystem(ctx), m.tools(visible)
 	ctx = contracts.WithAIUsage(ctx, "assistant", strconv.FormatInt(id, 10))
 	if hostID != nil {
 		prompt, tools = m.hostSystem(ctx, *hostID), hostagent.Tools()
 		ctx = contracts.WithAIUsage(ctx, "host_agent", strconv.FormatInt(id, 10))
 	}
-	for turn := 0; turn < 20; turn++ {
+	limit, err := m.maxToolTurns(ctx)
+	if err != nil {
+		return err
+	}
+	past, err := m.history(ctx, id)
+	if err != nil {
+		return err
+	}
+	guard := &toolGuard{limit: limit}
+	guard.replay(past)
+	for {
 		history, err := m.history(ctx, id)
 		if err != nil {
 			return err
 		}
-		stream, err := m.llm.Stream(ctx, llm.Request{Purpose: "agent", CacheKey: cacheKey(ctx, "agent"), System: prompt, Messages: history, Tools: tools})
+		if guard.done() {
+			return m.wrapUp(ctx, id, prompt, history)
+		}
+		message, err := m.streamReply(ctx, id, llm.Request{Purpose: "agent", CacheKey: cacheKey(ctx, "agent"), System: prompt, Messages: history, Tools: tools})
 		if err != nil {
 			return err
-		}
-		for stream.Next() {
-			if delta := stream.Current().Text; delta != "" {
-				m.d.Bus.Publish("ai.delta", map[string]any{"conversationId": id, "text": delta})
-			}
-		}
-		err = stream.Err()
-		message := stream.Result()
-		_ = stream.Close()
-		if err != nil {
-			return err
-		}
-		if ctx.Err() != nil {
-			return ctx.Err()
 		}
 		blocks := []map[string]any{}
 		if message.Text != "" {
@@ -205,9 +205,25 @@ func (m *Module) generate(ctx, visible context.Context, id int64) error {
 		if err = m.saveMessage(ctx, id, "assistant", blocks); err != nil {
 			return err
 		}
+		if len(message.ToolCalls) > 0 {
+			guard.turns++
+		}
 		results := []map[string]any{}
 		pending := false
 		for _, use := range message.ToolCalls {
+			if guard.call(use.Name, use.Arguments) {
+				var effects []hostagent.Effect
+				if hostID != nil {
+					effects = []hostagent.Effect{hostagent.Classify(use.Name, use.Arguments)}
+				}
+				// Recorded like any result: a turn that also waits for a
+				// confirmation is resumed from these rows.
+				if _, err := m.recordAction(ctx, id, use.ID, strings.ReplaceAll(use.Name, "__", "."), use.Arguments, "failed", repeatedCall, effects...); err != nil {
+					return err
+				}
+				results = append(results, toolResult(use.ID, repeatedCall, true))
+				continue
+			}
 			if hostID != nil {
 				input := use.Arguments
 				if len(input) == 0 {
@@ -296,7 +312,39 @@ func (m *Module) generate(ctx, visible context.Context, id int64) error {
 			return err
 		}
 	}
-	return fmt.Errorf("助手调用动作次数超过限制")
+}
+
+// streamReply makes one model request and sends the text on as it arrives.
+func (m *Module) streamReply(ctx context.Context, id int64, req llm.Request) (llm.Result, error) {
+	stream, err := m.llm.Stream(ctx, req)
+	if err != nil {
+		return llm.Result{}, err
+	}
+	defer stream.Close()
+	for stream.Next() {
+		if delta := stream.Current().Text; delta != "" {
+			m.d.Bus.Publish("ai.delta", map[string]any{"conversationId": id, "text": delta})
+		}
+	}
+	if err := stream.Err(); err != nil {
+		return llm.Result{}, err
+	}
+	return stream.Result(), ctx.Err()
+}
+
+// wrapUp ends a reply that reached the tool limit (B269): one more request
+// without tools, saying what is done and what is left.
+func (m *Module) wrapUp(ctx context.Context, id int64, system string, history []llm.Message) error {
+	history = append(history, llm.Message{Role: "user", Content: wrapUpPrompt + "最后告诉用户发“继续”可以接着做。"})
+	message, err := m.streamReply(ctx, id, llm.Request{Purpose: "agent", CacheKey: cacheKey(ctx, "agent"), System: system, Messages: history})
+	if err != nil {
+		return err
+	}
+	text := strings.TrimSpace(message.Text)
+	if text == "" {
+		text = "工具调用已经停止，任务还没做完。发“继续”可以接着做。"
+	}
+	return m.saveMessage(ctx, id, "assistant", []map[string]any{{"type": "text", "text": text}})
 }
 func toolResult(id string, result any, isError bool) map[string]any {
 	content := result
@@ -432,7 +480,7 @@ func (m *Module) AnswerAssistantDecision(ctx context.Context, actionID int64, ap
 		} else {
 			perm := permManual
 			if row, err := m.q.GetConversation(workCtx, conversationID); err == nil {
-				perm, _ = m.panelPermission(row)
+				perm = panelPermission(row)
 			}
 			result, err = m.runAction(withPanel(workCtx, conversationID, perm), a, json.RawMessage(input))
 		}

@@ -6,7 +6,8 @@ registerZh({
   "Write permission": "写入",
   "Allow all": "全部允许",
   Permission: "权限",
-  "Valid for 2 hours": "2 小时内有效",
+  "Runs without asking, destructive commands still ask":
+    "自动执行，毁坏性命令仍需确认",
   "Chat settings": "对话设置",
   Default: "默认",
   // B194：输入框底部的小下拉
@@ -23,8 +24,13 @@ registerZh({
   "Manual: ask before every change": "手动：所有改动都先问你",
   "Write: changes run, deletes and risky actions ask":
     "写入：新建和修改直接执行，删除和高危操作先问你",
-  "Each chat can change it in the assistant. Allow all is never the default.":
-    "每个对话可以在 AI 浮窗里改。全部允许不能当默认。",
+  "Changing the permission in a chat also changes this default.":
+    "在对话里切换权限后，默认权限跟着更新。",
+  "Allow all: runs without asking, destructive commands still ask":
+    "全部允许：自动执行，毁坏性命令仍需确认",
+  "Tool call limit": "工具调用上限",
+  "10 to 300 rounds per reply. At the limit it reports what is done and what is left.":
+    "每次回复 10 到 300 轮。到上限后说明已完成和未完成的内容。",
   // 记忆（B61）
   "AI memory": "记忆",
   "Turn on memory": "开启记忆",
@@ -229,8 +235,7 @@ registerZh({
   "Run read-only commands": "只读命令自动执行",
   "Run everything": "全部自动执行",
   "Run everything without asking?": "全部自动执行，不再问你？",
-  "Dangerous commands still need your confirmation. It goes back to confirming each step after 2 hours without a new message.":
-    "高危命令仍然要你确认。2 小时没有新消息后改回每步确认。",
+  "Dangerous commands still need your confirmation.": "高危命令仍然要你确认。",
   "Run command": "执行命令",
   "Read file": "读文件",
   "Write file": "写文件",

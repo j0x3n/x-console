@@ -53,27 +53,20 @@ func (m *Module) CreateAiConversation(w http.ResponseWriter, r *http.Request) {
 	if m.fail(w, r, m.checkPanelSettings(ctx, body.Model, body.Effort)) {
 		return
 	}
-	// B60: a new conversation starts at the default level from the settings.
-	settings, err := m.modelSettings(ctx)
+	// B60: a new conversation starts at the default level.
+	def, err := m.defaultPermission(ctx)
 	if m.fail(w, r, err) {
 		return
 	}
-	perm := permManual
-	if settings.DefaultPermission != nil {
-		perm = string(*settings.DefaultPermission)
-	}
+	perm := def
 	if body.Permission != nil {
 		perm = string(*body.Permission)
 	}
-	if perm == permAll && m.fail(w, r, auth.RequireElevated(ctx)) {
+	if perm != permManual && perm != permWrite && perm != permAll {
+		httpx.Fail(w, r, httpx.Invalid("权限只能是 manual、write 或 all"))
 		return
 	}
-	stored := perm
-	if stored == permAll {
-		stored = permManual
-	}
-	if stored != permManual && stored != permWrite {
-		httpx.Fail(w, r, httpx.Invalid("权限只能是 manual、write 或 all"))
+	if perm == permAll && m.fail(w, r, requireAllowAll(ctx, def == permAll)) {
 		return
 	}
 	model, effort := "", ""
@@ -85,14 +78,13 @@ func (m *Module) CreateAiConversation(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now().UTC()
 	row, err := m.q.CreateConversation(ctx, db.CreateConversationParams{Title: title, CreatedAt: now, UpdatedAt: now,
-		Permission: stored, Model: model, Effort: effort})
+		Permission: perm, Model: model, Effort: effort})
 	if m.fail(w, r, err) {
 		return
 	}
-	if perm == permAll {
-		m.mu.Lock()
-		m.panelAll[row.ID] = m.now()
-		m.mu.Unlock()
+	// B268: a level picked before the first message is remembered too.
+	if body.Permission != nil && m.fail(w, r, m.d.Settings.Set(ctx, defaultPermissionSetting, perm)) {
+		return
 	}
 	m.d.Audit.Record(ctx, "ai.conversation.create", strconv.FormatInt(row.ID, 10), map[string]any{"permission": perm}, nil)
 	httpx.JSON(w, 201, m.conversation(row))
@@ -113,16 +105,12 @@ func (m *Module) DeleteAiConversation(w http.ResponseWriter, r *http.Request, id
 	}
 	m.deleteAttachmentFiles(r.Context(), attachments) // rows went with the conversation
 	m.mu.Lock()
-	delete(m.panelAll, id)
 	delete(m.lastAgent, id)
 	m.mu.Unlock()
 	m.d.Audit.Record(r.Context(), "ai.conversation.delete", strconv.FormatInt(id, 10), nil, nil)
 	httpx.NoContent(w)
 }
 func (m *Module) GetAiConversation(w http.ResponseWriter, r *http.Request, id api.ConversationId) {
-	if m.fail(w, r, m.expireHostPermission(r.Context(), id)) {
-		return
-	}
 	row, err := m.q.GetConversation(r.Context(), id)
 	if m.fail(w, r, notFound(err)) {
 		return
@@ -213,15 +201,6 @@ func (m *Module) SendAiMessage(w http.ResponseWriter, r *http.Request, id api.Co
 		m.stop(id)
 		httpx.Fail(w, r, err)
 		return
-	}
-	if row.HostID != nil {
-		if err := m.touchPermission(ctx, id); err != nil {
-			m.stop(id)
-			httpx.Fail(w, r, err)
-			return
-		}
-	} else {
-		m.touchPanel(id)
 	}
 	if err := m.setTitle(ctx, id, text); err != nil {
 		m.stop(id)

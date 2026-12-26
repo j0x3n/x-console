@@ -23,6 +23,17 @@ func pairing(env *testutil.Env) int {
 	return status
 }
 
+// statusElevated is what the web app reads before it opens a socket (B268).
+func statusElevated(t *testing.T, env *testutil.Env) bool {
+	t.Helper()
+	var got struct{ Elevated *bool }
+	env.MustDo(http.MethodGet, "/auth/status", nil, &got)
+	if got.Elevated == nil {
+		t.Fatal("status without elevated")
+	}
+	return *got.Elevated
+}
+
 func setMode(t *testing.T, env *testutil.Env, mode string) {
 	t.Helper()
 	env.Elevate()
@@ -42,21 +53,33 @@ func TestElevationModes(t *testing.T) {
 	if s := pairing(env); s != http.StatusForbidden {
 		t.Fatalf("always after 6m: %d", s)
 	}
+	if statusElevated(t, env) {
+		t.Fatal("always after 6m: elevated")
+	}
 
 	setMode(t, env, "30m")
 	verifiedAgo(t, env, 29*time.Minute)
 	if s := pairing(env); s >= 300 {
 		t.Fatalf("30m after 29m: %d", s)
 	}
+	if !statusElevated(t, env) {
+		t.Fatal("30m after 29m: not elevated")
+	}
 	verifiedAgo(t, env, 31*time.Minute)
 	if s := pairing(env); s != http.StatusForbidden {
 		t.Fatalf("30m after 31m: %d", s)
+	}
+	if statusElevated(t, env) {
+		t.Fatal("30m after 31m: elevated")
 	}
 
 	setMode(t, env, "session")
 	verifiedAgo(t, env, 20*24*time.Hour)
 	if s := pairing(env); s >= 300 {
 		t.Fatalf("session after days: %d", s)
+	}
+	if !statusElevated(t, env) {
+		t.Fatal("session after days: not elevated")
 	}
 	// A new session has never verified.
 	if _, err := env.App.Deps.DB.Exec(`UPDATE sessions SET elevated_until = NULL`); err != nil {
@@ -65,6 +88,9 @@ func TestElevationModes(t *testing.T) {
 	if s := pairing(env); s != http.StatusForbidden {
 		t.Fatalf("session never verified: %d", s)
 	}
+	if statusElevated(t, env) {
+		t.Fatal("session never verified: elevated")
+	}
 
 	setMode(t, env, "off")
 	if _, err := env.App.Deps.DB.Exec(`UPDATE sessions SET elevated_until = NULL`); err != nil {
@@ -72,6 +98,9 @@ func TestElevationModes(t *testing.T) {
 	}
 	if s := pairing(env); s >= 300 {
 		t.Fatalf("off: %d", s)
+	}
+	if !statusElevated(t, env) {
+		t.Fatal("off: not elevated")
 	}
 	// Strict operations still ask: changing the mode itself.
 	if s, _ := env.Do(http.MethodPut, "/auth/elevation-mode", map[string]string{"mode": "always"}, nil); s != http.StatusForbidden {

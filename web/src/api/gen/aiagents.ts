@@ -403,6 +403,8 @@ export interface components {
              * @description AI 助手会话里的动作才有
              */
             conversationId?: number;
+            /** @description B268。可以传 always。内置 Agent 的权限请求才为真 */
+            canAlwaysAllow?: boolean;
             /** @description 一句话，比如“要删除卡片 XC-12”“用哪个数据库？” */
             title: string;
             /** @description Markdown，命令、参数或问题的背景 */
@@ -763,6 +765,8 @@ export interface operations {
                 "application/json": {
                     approve?: boolean;
                     answer?: string;
+                    /** @description B268。批准这一次，并把内置 Agent 改成不再确认（cliPermission=full）。要提升权限 */
+                    always?: boolean;
                 };
             };
         };

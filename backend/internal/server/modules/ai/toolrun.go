@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -12,11 +11,13 @@ import (
 	"github.com/j0x3n/x-console/backend/internal/server/auth"
 	"github.com/j0x3n/x-console/backend/internal/server/contracts"
 	"github.com/j0x3n/x-console/backend/internal/server/modules/ai/api"
+	"github.com/j0x3n/x-console/backend/internal/server/modules/ai/hostagent"
 	"github.com/j0x3n/x-console/backend/internal/server/modules/ai/llm"
 )
 
 // B47 built-in agents: a model with the actions the agent's access level
-// allows (the B43 filter), run to the end without asking anybody.
+// allows (the B43 filter), run to the end. Dangerous and deleting actions ask
+// the Decider unless the agent is allowed everything (B268).
 
 type modelOverrideKey struct{}
 
@@ -66,11 +67,15 @@ func (m *Module) RunTools(ctx context.Context, in contracts.ToolRun) (string, er
 	}
 	turns := in.MaxTurns
 	if turns <= 0 {
-		turns = 20
+		if turns, err = m.maxToolTurns(ctx); err != nil {
+			return "", err
+		}
 	}
+	guard := &toolGuard{limit: turns}
+	system := in.System + "\n\n" + toolRules
 	history := []llm.Message{{Role: "user", Content: in.Prompt}}
-	for turn := 0; turn < turns; turn++ {
-		res, err := m.llm.Complete(ctx, llm.Request{Purpose: "agent", CacheKey: cacheKey(ctx, "agent"), System: in.System, Messages: history, Tools: tools})
+	for !guard.done() {
+		res, err := m.llm.Complete(ctx, llm.Request{Purpose: "agent", CacheKey: cacheKey(ctx, "agent"), System: system, Messages: history, Tools: tools})
 		if err != nil {
 			return "", err
 		}
@@ -80,10 +85,13 @@ func (m *Module) RunTools(ctx context.Context, in contracts.ToolRun) (string, er
 			}
 			return strings.TrimSpace(res.Text), nil
 		}
+		guard.turns++
 		history = append(history, llm.Message{Role: "assistant", Content: res.Text, ToolCalls: res.ToolCalls})
 		for _, call := range res.ToolCalls {
 			content, isErr := "", false
-			if call.Name == "ask_user" && in.Decider != nil {
+			if guard.call(call.Name, call.Arguments) {
+				content, isErr = repeatedCall, true
+			} else if call.Name == "ask_user" && in.Decider != nil {
 				var q contracts.ToolQuestion
 				if err := json.Unmarshal(call.Arguments, &q); err != nil {
 					content, isErr = "问题格式不对", true
@@ -105,7 +113,8 @@ func (m *Module) RunTools(ctx context.Context, in contracts.ToolRun) (string, er
 				}
 				workCtx := ctx
 				approved := true
-				if in.Decider != nil && (a.Effect == actions.Dangerous || actions.Deletes(a)) {
+				if in.Decider != nil && (a.Effect == actions.Dangerous || actions.Deletes(a)) &&
+					(!autoApproved(in) || destructiveCommand(a.Name, args)) {
 					var err error
 					workCtx, approved, err = in.Decider.ConfirmTool(ctx, a.Name, args, a.Effect == actions.Dangerous)
 					if err != nil {
@@ -133,8 +142,35 @@ func (m *Module) RunTools(ctx context.Context, in contracts.ToolRun) (string, er
 			if in.Observer != nil {
 				in.Observer.RecordToolEvent(ctx, "tool", content, call.Name, !isErr)
 			}
-			history = append(history, llm.Message{Role: "tool", ToolCallID: call.ID, Content: content})
+			history = append(history, llm.Message{Role: "tool", ToolCallID: call.ID, Content: clipToolResult(content)})
 		}
 	}
-	return "", fmt.Errorf("调用工具超过 %d 轮，已经停止", turns)
+	history = append(history, llm.Message{Role: "user", Content: wrapUpPrompt})
+	res, err := m.llm.Complete(ctx, llm.Request{Purpose: "agent", CacheKey: cacheKey(ctx, "agent"), System: system, Messages: history})
+	if err != nil {
+		return "", err
+	}
+	text := strings.TrimSpace(res.Text)
+	if text == "" {
+		text = "工具调用已经停止，任务还没做完。"
+	}
+	return text, contracts.ErrToolLimit
+}
+
+// autoApproved says the job runs dangerous and deleting actions unasked.
+func autoApproved(in contracts.ToolRun) bool {
+	later, ok := in.Decider.(contracts.ToolAutoApprover)
+	return in.AutoApprove || ok && later.AutoApproved()
+}
+
+// destructiveCommand says a call runs a command that destroys a machine. It
+// is asked about even when everything is allowed (B268).
+func destructiveCommand(action string, args json.RawMessage) bool {
+	if action != "hosts.exec" {
+		return false
+	}
+	var in struct {
+		Command string `json:"command"`
+	}
+	return json.Unmarshal(args, &in) != nil || hostagent.ClassifyCommand(in.Command) == hostagent.Dangerous
 }

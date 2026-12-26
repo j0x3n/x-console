@@ -162,3 +162,64 @@ func TestBuiltinQuestionAndNotificationSwitches(t *testing.T) {
 		t.Fatal(last)
 	}
 }
+
+// B268: "always allow this agent" approves once, turns the agent to never
+// ask, and the run in progress stops asking too.
+func TestAlwaysAllowAgent(t *testing.T) {
+	env := testutil.New(t)
+	c := newCard(t, env)
+	var count atomic.Int32
+	env.App.Deps.Actions.Register(actions.Action{Name: "test.dangerous", Title: "危险操作", Effect: actions.Dangerous, Input: json.RawMessage(`{"type":"object"}`), Run: func(context.Context, json.RawMessage) (any, error) {
+		count.Add(1)
+		return "ok", nil
+	}})
+	fake := llm.NewFake()
+	runner, _ := module.Lookup[contracts.ToolRunner](env.App.Deps.Registry, contracts.ToolRunnerKey)
+	runner.(*ai.Module).SetLLMForTest(fake)
+	for _, n := range []string{"1", "2"} {
+		fake.Queue(llm.Result{ToolCalls: []llm.ToolCall{{ID: n, Name: "test__dangerous", Arguments: json.RawMessage(`{"n":` + n + `}`)}}}, nil)
+	}
+	fake.Queue(llm.Result{Text: "做完"}, nil)
+	var a agent
+	env.MustDo("POST", "/ai-agents", map[string]any{"name": "危险测试", "kind": "builtin", "model": "1:test"}, &a)
+	env.MustDo("POST", fmt.Sprintf("/ai-agents/%d/assign", a.ID), map[string]any{"issueKey": c.Key}, nil)
+	var ds []api.AiAgentDecision
+	waitFor(t, func() bool { env.MustDo("GET", "/ai-agents/decisions", nil, &ds); return len(ds) == 1 })
+	if ds[0].CanAlwaysAllow == nil || !*ds[0].CanAlwaysAllow {
+		t.Fatalf("decision: %+v", ds[0])
+	}
+	if _, err := env.App.Deps.DB.Exec("UPDATE sessions SET elevated_until=NULL"); err != nil {
+		t.Fatal(err)
+	}
+	path := "/ai-agents/decisions/" + ds[0].Id
+	if s, _ := env.Do("POST", path, map[string]any{"approve": true, "always": true}, nil); s != 403 {
+		t.Fatalf("unelevated: %d", s)
+	}
+	if s, _ := env.Do("POST", path, map[string]any{"approve": false, "always": true}, nil); s != 400 {
+		t.Fatalf("reject with always: %d", s)
+	}
+	var permission string
+	read := func() string {
+		if err := env.App.Deps.DB.QueryRow("SELECT cli_permission FROM ai_agents WHERE id=?", a.ID).Scan(&permission); err != nil {
+			t.Fatal(err)
+		}
+		return permission
+	}
+	if read() != "workspace" || count.Load() != 0 {
+		t.Fatalf("changed before verification: %s %d", permission, count.Load())
+	}
+	env.Elevate()
+	env.MustDo("POST", path, map[string]any{"approve": true, "always": true}, nil)
+	waitFor(t, func() bool {
+		var status string
+		_ = env.App.Deps.DB.QueryRow("SELECT status FROM ai_agent_runs WHERE agent_id=?", a.ID).Scan(&status)
+		return status == "done"
+	})
+	if count.Load() != 2 || read() != "full" {
+		t.Fatalf("ran=%d permission=%s", count.Load(), permission)
+	}
+	var decisions int
+	if err := env.App.Deps.DB.QueryRow("SELECT count(*) FROM ai_agent_decisions").Scan(&decisions); err != nil || decisions != 1 {
+		t.Fatalf("asked %d times: %v", decisions, err)
+	}
+}

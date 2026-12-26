@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/j0x3n/x-console/backend/internal/server/auth"
 	"github.com/j0x3n/x-console/backend/internal/server/httpx"
 	"github.com/j0x3n/x-console/backend/internal/server/modules/ai/api"
 	"github.com/j0x3n/x-console/backend/internal/server/modules/ai/db"
@@ -32,56 +31,42 @@ func (m *Module) hostExists(ctx context.Context, hostID string) error {
 }
 
 func (m *Module) permission(ctx context.Context, id int64) (api.HostAgentPermission, error) {
-	if err := m.expireHostPermission(ctx, id); err != nil {
-		return api.Confirm, err
-	}
 	row, err := m.q.GetConversation(ctx, id)
-	return m.effectiveHostPermission(row), err
+	return hostPermission(row), err
 }
 
-func (m *Module) effectiveHostPermission(row db.AiConversation) api.HostAgentPermission {
+func hostPermission(row db.AiConversation) api.HostAgentPermission {
 	mode := api.HostAgentPermission(row.HostPermission)
-	if !mode.Valid() || mode == api.AllAuto && (row.HostPermissionUntil == nil || !row.HostPermissionUntil.After(m.now())) {
+	if !mode.Valid() {
 		return api.Confirm
 	}
 	return mode
 }
 
-func (m *Module) expireHostPermission(ctx context.Context, id int64) error {
-	_, err := m.d.DB.ExecContext(ctx, `UPDATE ai_conversations SET host_permission='confirm',host_permission_until=NULL WHERE id=? AND host_permission='all_auto' AND (host_permission_until IS NULL OR host_permission_until<=?)`, id, m.now().UTC())
-	return err
-}
-
-func (m *Module) permissionUntil(mode api.HostAgentPermission) *time.Time {
-	if mode != api.AllAuto {
-		return nil
+// setHostPermission stores the mode and makes it the default (B268).
+func (m *Module) setHostPermission(ctx context.Context, row db.AiConversation, mode api.HostAgentPermission) error {
+	if mode == api.AllAuto {
+		def, err := m.defaultHostPermission(ctx)
+		if err != nil {
+			return err
+		}
+		if err := requireAllowAll(ctx, def == api.AllAuto || hostPermission(row) == api.AllAuto); err != nil {
+			return err
+		}
 	}
-	until := m.now().UTC().Add(2 * time.Hour)
-	return &until
-}
-
-func (m *Module) setHostPermission(ctx context.Context, id int64, mode api.HostAgentPermission) error {
-	_, err := m.d.DB.ExecContext(ctx, `UPDATE ai_conversations SET host_permission=?,host_permission_until=? WHERE id=?`, mode, m.permissionUntil(mode), id)
-	return err
-}
-
-// 只有尚未过期的全部自动模式能续期。
-func (m *Module) touchPermission(ctx context.Context, id int64) error {
-	now := m.now().UTC()
-	_, err := m.d.DB.ExecContext(ctx, `UPDATE ai_conversations SET
- host_permission=CASE WHEN host_permission_until>? THEN 'all_auto' ELSE 'confirm' END,
- host_permission_until=CASE WHEN host_permission_until>? THEN ? ELSE NULL END
- WHERE id=? AND host_permission='all_auto'`, now, now, now.Add(2*time.Hour), id)
-	return err
+	if _, err := m.d.DB.ExecContext(ctx, "UPDATE ai_conversations SET host_permission=? WHERE id=?", mode, row.ID); err != nil {
+		return err
+	}
+	return m.d.Settings.Set(ctx, defaultHostPermissionSetting, mode)
 }
 
 func (m *Module) conversation(row db.AiConversation) api.Conversation {
 	c := conversation(row)
 	if row.HostID != nil {
-		mode := m.effectiveHostPermission(row)
+		mode := hostPermission(row)
 		c.Permission = &mode
 	} else {
-		m.panelFields(&c, row)
+		panelFields(&c, row)
 	}
 	return c
 }
@@ -131,7 +116,7 @@ func (m *Module) ListHostAgentConversations(w http.ResponseWriter, r *http.Reque
 	if m.fail(w, r, m.hostExists(ctx, hostID)) {
 		return
 	}
-	rows, err := m.d.DB.QueryContext(ctx, "SELECT id,title,created_at,updated_at,host_id,host_permission,host_permission_until FROM ai_conversations WHERE host_id=? ORDER BY updated_at DESC,id DESC LIMIT 50", hostID)
+	rows, err := m.d.DB.QueryContext(ctx, "SELECT id,title,created_at,updated_at,host_id,host_permission FROM ai_conversations WHERE host_id=? ORDER BY updated_at DESC,id DESC LIMIT 50", hostID)
 	if m.fail(w, r, err) {
 		return
 	}
@@ -139,7 +124,7 @@ func (m *Module) ListHostAgentConversations(w http.ResponseWriter, r *http.Reque
 	out := []api.Conversation{}
 	for rows.Next() {
 		var row db.AiConversation
-		if err = rows.Scan(&row.ID, &row.Title, &row.CreatedAt, &row.UpdatedAt, &row.HostID, &row.HostPermission, &row.HostPermissionUntil); err != nil {
+		if err = rows.Scan(&row.ID, &row.Title, &row.CreatedAt, &row.UpdatedAt, &row.HostID, &row.HostPermission); err != nil {
 			break
 		}
 		out = append(out, m.conversation(row))
@@ -162,7 +147,11 @@ func (m *Module) CreateHostAgentConversation(w http.ResponseWriter, r *http.Requ
 	if r.ContentLength > 0 && m.fail(w, r, httpx.Decode(r, &body)) {
 		return
 	}
-	mode := api.Confirm
+	def, err := m.defaultHostPermission(ctx)
+	if m.fail(w, r, err) {
+		return
+	}
+	mode := def
 	if body.Mode != nil {
 		mode = *body.Mode
 	}
@@ -170,7 +159,7 @@ func (m *Module) CreateHostAgentConversation(w http.ResponseWriter, r *http.Requ
 		httpx.Fail(w, r, httpx.Invalid("权限模式无效"))
 		return
 	}
-	if mode == api.AllAuto && m.fail(w, r, auth.RequireElevated(ctx)) {
+	if mode == api.AllAuto && m.fail(w, r, requireAllowAll(ctx, def == api.AllAuto)) {
 		return
 	}
 	title := ""
@@ -182,8 +171,11 @@ func (m *Module) CreateHostAgentConversation(w http.ResponseWriter, r *http.Requ
 	}
 	now := m.now().UTC()
 	var row db.AiConversation
-	err := m.d.DB.QueryRowContext(ctx, "INSERT INTO ai_conversations(title,created_at,updated_at,host_id,host_permission,host_permission_until) VALUES(?,?,?,?,?,?) RETURNING id,title,created_at,updated_at,host_id,host_permission,host_permission_until", title, now, now, hostID, mode, m.permissionUntil(mode)).Scan(&row.ID, &row.Title, &row.CreatedAt, &row.UpdatedAt, &row.HostID, &row.HostPermission, &row.HostPermissionUntil)
+	err = m.d.DB.QueryRowContext(ctx, "INSERT INTO ai_conversations(title,created_at,updated_at,host_id,host_permission) VALUES(?,?,?,?,?) RETURNING id,title,created_at,updated_at,host_id,host_permission", title, now, now, hostID, mode).Scan(&row.ID, &row.Title, &row.CreatedAt, &row.UpdatedAt, &row.HostID, &row.HostPermission)
 	if m.fail(w, r, err) {
+		return
+	}
+	if body.Mode != nil && m.fail(w, r, m.d.Settings.Set(ctx, defaultHostPermissionSetting, mode)) {
 		return
 	}
 	m.d.Audit.Record(ctx, "ai.conversation.create", strconv.FormatInt(row.ID, 10), map[string]any{"hostId": hostID}, nil)
@@ -208,10 +200,7 @@ func (m *Module) SetAiConversationPermission(w http.ResponseWriter, r *http.Requ
 		httpx.Fail(w, r, httpx.NewError(400, "not_host_conversation", "这不是机器 Agent 会话"))
 		return
 	}
-	if body.Mode == api.AllAuto && m.fail(w, r, auth.RequireElevated(ctx)) {
-		return
-	}
-	if m.fail(w, r, m.setHostPermission(ctx, id, body.Mode)) {
+	if m.fail(w, r, m.setHostPermission(ctx, row, body.Mode)) {
 		return
 	}
 	m.d.Bus.Publish("ai.permission_changed", map[string]any{"conversationId": id, "mode": body.Mode})

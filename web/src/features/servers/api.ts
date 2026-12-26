@@ -4,8 +4,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { ApiError, apiFetch, createApi, unwrap } from "../../api/client";
-import { coreApi } from "../../api/core";
+import { apiFetch, createApi, unwrap } from "../../api/client";
 import { withElevation } from "../../auth/elevation";
 import { invalidateOn, type ServerEvent } from "../../api/events";
 import { queryClient } from "../../api/query";
@@ -226,20 +225,6 @@ export function useHostMutation<TVars, TData = unknown>(
     onSuccess: () =>
       invalidate.forEach((key) => qc.invalidateQueries({ queryKey: key })),
   });
-}
-
-/**
- * 打开终端前确认 5 分钟内验证过。浏览器看不到 WebSocket 握手的 403，
- * 所以先查一次登录状态；没提升就抛 elevation_required，交给 withElevation 弹框。
- */
-export async function ensureElevated(): Promise<void> {
-  const status = await unwrap(coreApi.GET("/auth/status"));
-  const until = status.elevatedUntil
-    ? new Date(status.elevatedUntil).getTime()
-    : 0;
-  if (until - Date.now() < 10_000) {
-    throw new ApiError(403, "elevation_required", "需要再次验证");
-  }
 }
 
 /** 上传文件（PUT 原始内容）。 */

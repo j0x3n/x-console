@@ -202,6 +202,7 @@ paths:
               properties:
                 approve: { type: boolean }
                 answer: { type: string, maxLength: 4000 }
+                always: { type: boolean, description: B268。批准这一次，并把内置 Agent 改成不再确认（cliPermission=full）。要提升权限 }
       responses:
         "204":
           description: 已处理
@@ -492,6 +493,7 @@ components:
         runId: { type: integer, format: int64 }
         issueKey: { type: string }
         conversationId: { type: integer, format: int64, description: AI 助手会话里的动作才有 }
+        canAlwaysAllow: { type: boolean, description: B268。可以传 always。内置 Agent 的权限请求才为真 }
         title: { type: string, description: 一句话，比如“要删除卡片 XC-12”“用哪个数据库？” }
         detail: { type: string, description: Markdown，命令、参数或问题的背景 }
         options:

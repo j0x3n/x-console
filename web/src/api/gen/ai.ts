@@ -632,7 +632,7 @@ export interface components {
             panelPermission?: components["schemas"]["AiPermission"];
             /**
              * Format: date-time
-             * @description B60。panelPermission 是 all 时，到这个时间没有新消息就回到 manual
+             * @description B268 起不再返回。“全部允许”长期有效
              */
             panelPermissionUntil?: string;
             /** @description B60。这个对话用的模型，空表示默认 */
@@ -646,7 +646,7 @@ export interface components {
         };
         /**
          * @description B60。面板 AI 对话的权限档。manual：写入、删除、高危都要确认；write：普通写入自动执行，删除和高危要确认；
-         *     all：全部自动执行，切换要提升权限，只在内存里，2 小时没有新消息或服务重启后回到 manual
+         *     all：全部自动执行，长期有效（B268）。只有从“不是全部允许”改成 all 时要提升权限，默认已经是 all 时不用
          * @enum {string}
          */
         AiPermission: "manual" | "write" | "all";
@@ -834,11 +834,10 @@ export interface components {
             /** @description 上次调用时接口不认 reasoning_effort，已自动去掉重试 */
             reasoningUnsupported: boolean;
             confirmAllWrites: boolean;
-            /**
-             * @description B60。新对话的默认权限档，all 不能当默认
-             * @enum {string}
-             */
-            defaultPermission?: "manual" | "write";
+            defaultPermission?: components["schemas"]["AiPermission"];
+            defaultHostPermission?: components["schemas"]["HostAgentPermission"];
+            /** @description B269。一次回复里模型最多调用几轮工具 */
+            maxToolTurns?: number;
             /**
              * Format: date-time
              * @description 上次从 models.dev 同步规格的时间
@@ -857,8 +856,9 @@ export interface components {
             reasoningEffort?: components["schemas"]["ReasoningEffort"];
             fastReasoningEffort?: components["schemas"]["ReasoningEffort"];
             confirmAllWrites?: boolean;
-            /** @enum {string} */
-            defaultPermission?: "manual" | "write";
+            defaultPermission?: components["schemas"]["AiPermission"];
+            /** @description B269。不传表示不改 */
+            maxToolTurns?: number;
         };
         AiUsage: {
             /** @description YYYY-MM */
@@ -975,7 +975,7 @@ export interface components {
             costEstimated?: boolean;
         };
         /**
-         * @description B33。confirm 每步确认；read_auto 只读命令自动执行；all_auto 全部自动（高危命令仍要确认）
+         * @description B33。confirm 每步确认；read_auto 只读命令自动执行；all_auto 全部自动（高危命令仍要确认）。B268 起 all_auto 长期有效
          * @enum {string}
          */
         HostAgentPermission: "confirm" | "read_auto" | "all_auto";

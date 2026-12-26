@@ -22,7 +22,11 @@ const PERMISSIONS: { value: AiPermission; label: string; hint: string }[] = [
     label: "Write permission",
     hint: "Changes run, deletes and risky actions ask",
   },
-  { value: "all", label: "Allow all", hint: "Valid for 2 hours" },
+  {
+    value: "all",
+    label: "Allow all",
+    hint: "Runs without asking, destructive commands still ask",
+  },
 ];
 const EFFORTS = [
   { value: "off", label: "Off" },
@@ -42,7 +46,7 @@ export default function ChatControls({
   onDraft,
 }: {
   conversationId: number | null;
-  value: ChatSettings & { until?: string | null };
+  value: ChatSettings;
   defaultModel: string;
   onDraft: (next: ChatSettings) => void;
 }) {
@@ -86,9 +90,6 @@ export default function ChatControls({
         label={t("Permission")}
         icon={all ? <ShieldAlert size={13} /> : <ShieldCheck size={13} />}
         tone={all ? "warn" : undefined}
-        title={
-          all ? `${t("Permission")} · ${t("Valid for 2 hours")}` : undefined
-        }
         value={value.permission}
         options={PERMISSIONS.map((p) => ({
           value: p.value,

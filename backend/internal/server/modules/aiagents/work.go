@@ -231,9 +231,17 @@ func (m *Module) startBuiltin(ctx context.Context, a contracts.AIAgent, brief co
 			m.mu.Unlock()
 			m.publishAgent(base, a.ID)
 		}()
+		observer := &runObserver{m: m, id: runID}
 		text, err := runner.RunTools(runCtx, contracts.ToolRun{Model: row.Model, System: system, Prompt: prompt,
-			Access: row.Access, Source: "ai_agent", Ref: strconv.FormatInt(a.ID, 10), Observer: &runObserver{m: m, id: runID}, Decider: &runObserver{m: m, id: runID}})
+			Access: row.Access, Source: "ai_agent", Ref: strconv.FormatInt(a.ID, 10), Observer: observer, Decider: observer,
+			AutoApprove: a.CLIPermission == "full"})
 		if base.Err() != nil {
+			return
+		}
+		if errors.Is(err, contracts.ErrToolLimit) {
+			// The summary is kept, but the card is not finished (B269).
+			m.finishRun(base, runID, "failed", text)
+			m.comment(base, brief.Key, a.ID, "没做完："+text)
 			return
 		}
 		if err != nil {

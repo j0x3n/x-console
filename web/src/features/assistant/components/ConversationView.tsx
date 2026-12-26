@@ -85,13 +85,12 @@ export default function ConversationView({
 
   // B60：这个对话的权限、模型和思考程度。还没有对话时先记在这里。
   const [draft, setDraft] = useState<ChatSettings | null>(null);
-  const chat: ChatSettings & { until?: string | null } =
+  const chat: ChatSettings =
     conversationId && current
       ? {
           permission: current.panelPermission ?? "manual",
           model: current.model ?? "",
           effort: current.effort ?? "",
-          until: current.panelPermissionUntil,
         }
       : (draft ?? {
           permission: models.data?.defaultPermission ?? "manual",
@@ -166,7 +165,10 @@ export default function ConversationView({
             text: value || t("Please look at the attachments."),
             context: pageContext(location.pathname),
             attachmentIds: attachments.map((a) => a.id),
-            settings: conversationId ? undefined : chat,
+            // 默认值还没读到时不带权限，免得把兜底值记成默认权限。
+            settings: conversationId
+              ? undefined
+              : (draft ?? (models.data ? chat : undefined)),
           },
       {
         onSuccess: (id) => {
@@ -190,13 +192,13 @@ export default function ConversationView({
 
   const changeHostMode = async (next: HostAgentPermission) => {
     if (!conversationId || next === current?.permission) return;
+    // 默认已经是全部自动时不用再确认一次（B268）。
     if (
       next === "all_auto" &&
+      models.data?.defaultHostPermission !== "all_auto" &&
       !(await confirmAction({
         title: t("Run everything without asking?"),
-        description: t(
-          "Dangerous commands still need your confirmation. It goes back to confirming each step after 2 hours without a new message.",
-        ),
+        description: t("Dangerous commands still need your confirmation."),
         confirmLabel: t("Run everything"),
       }))
     )

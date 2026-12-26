@@ -23,6 +23,7 @@ import {
   useSetModelSpec,
   type AiModel,
   type AiModelSettings,
+  type AiPermission,
   type AiProvider,
   type ModelRef,
   type ReasoningEffort,
@@ -198,10 +199,11 @@ function ModelsCard({
     initial.fastReasoningEffort,
   );
   // B60：新对话的默认权限，替代原来的“所有写操作都先确认”。
-  const [defaultPerm, setDefaultPerm] = useState<"manual" | "write">(
+  const [defaultPerm, setDefaultPerm] = useState<AiPermission>(
     initial.defaultPermission ??
       (initial.confirmAllWrites ? "manual" : "write"),
   );
+  const [turns, setTurns] = useState(initial.maxToolTurns ?? 100);
   const [spec, setSpec] = useState<AiModel | null>(null);
   useEffect(() => {
     setFast(initial.fast);
@@ -213,6 +215,7 @@ function ModelsCard({
       initial.defaultPermission ??
         (initial.confirmAllWrites ? "manual" : "write"),
     );
+    setTurns(initial.maxToolTurns ?? 100);
   }, [initial]);
 
   const agentModel = findModel(models, agent);
@@ -232,6 +235,7 @@ function ModelsCard({
         fastReasoningEffort: fastNoReasoning ? "off" : fastEffort,
         defaultPermission: defaultPerm,
         confirmAllWrites: defaultPerm === "manual",
+        maxToolTurns: turns,
       },
       {
         onSuccess: () => toast(t("Saved")),
@@ -363,14 +367,29 @@ function ModelsCard({
             )}
           </small>
         </div>
-        <label className="xc-field full">
+        <label className="xc-field">
+          <span>{t("Tool call limit")}</span>
+          <input
+            className="xc-input"
+            type="number"
+            min={10}
+            max={300}
+            required
+            value={turns || ""}
+            onChange={(e) => setTurns(Number(e.target.value))}
+          />
+          <small>
+            {t(
+              "10 to 300 rounds per reply. At the limit it reports what is done and what is left.",
+            )}
+          </small>
+        </label>
+        <label className="xc-field">
           <span>{t("Default permission for new chats")}</span>
           <select
             className="xc-select"
             value={defaultPerm}
-            onChange={(e) =>
-              setDefaultPerm(e.target.value as "manual" | "write")
-            }
+            onChange={(e) => setDefaultPerm(e.target.value as AiPermission)}
           >
             <option value="manual">
               {t("Manual: ask before every change")}
@@ -378,11 +397,14 @@ function ModelsCard({
             <option value="write">
               {t("Write: changes run, deletes and risky actions ask")}
             </option>
+            <option value="all">
+              {t(
+                "Allow all: runs without asking, destructive commands still ask",
+              )}
+            </option>
           </select>
           <small>
-            {t(
-              "Each chat can change it in the assistant. Allow all is never the default.",
-            )}
+            {t("Changing the permission in a chat also changes this default.")}
           </small>
         </label>
       </div>

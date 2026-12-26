@@ -9,10 +9,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/j0x3n/x-console/backend/internal/server/actions"
-	"github.com/j0x3n/x-console/backend/internal/server/auth"
 	"github.com/j0x3n/x-console/backend/internal/server/contracts"
 	"github.com/j0x3n/x-console/backend/internal/server/httpx"
 	"github.com/j0x3n/x-console/backend/internal/server/module"
@@ -27,10 +25,6 @@ const (
 	permManual = "manual"
 	permWrite  = "write"
 	permAll    = "all"
-
-	defaultPermissionSetting = "ai.default_permission"
-	// panelAllFor is how long "all" lasts without a new message.
-	panelAllFor = 2 * time.Hour
 )
 
 // panelHostActions are the machine actions the panel AI no longer gets
@@ -40,42 +34,18 @@ var panelHostActions = map[string]bool{
 	"hosts.clipboard_set": true, "hosts.open": true,
 }
 
-// panelPermission is the effective level of a panel conversation.
-func (m *Module) panelPermission(row db.AiConversation) (string, *time.Time) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if last, ok := m.panelAll[row.ID]; ok {
-		if m.now().Sub(last) < panelAllFor {
-			until := last.Add(panelAllFor)
-			return permAll, &until
-		}
-		delete(m.panelAll, row.ID)
+// panelPermission is the level stored for a panel conversation.
+func panelPermission(row db.AiConversation) string {
+	if row.Permission == permWrite || row.Permission == permAll {
+		return row.Permission
 	}
-	if row.Permission == permWrite {
-		return permWrite, nil
-	}
-	return permManual, nil
-}
-
-// touchPanel keeps "all" alive while the conversation is in use.
-func (m *Module) touchPanel(id int64) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if last, ok := m.panelAll[id]; ok {
-		if m.now().Sub(last) >= panelAllFor {
-			delete(m.panelAll, id)
-		} else {
-			m.panelAll[id] = m.now()
-		}
-	}
+	return permManual
 }
 
 // panelFields fills the B60 fields of a panel conversation.
-func (m *Module) panelFields(c *api.Conversation, row db.AiConversation) {
-	perm, until := m.panelPermission(row)
-	p := api.AiPermission(perm)
+func panelFields(c *api.Conversation, row db.AiConversation) {
+	p := api.AiPermission(panelPermission(row))
 	c.PanelPermission = &p
-	c.PanelPermissionUntil = until
 	model, effort := row.Model, row.Effort
 	c.Model, c.Effort = &model, &effort
 }
@@ -153,25 +123,25 @@ func (m *Module) checkPanelSettings(ctx context.Context, model, effort *string) 
 	return nil
 }
 
-// setPanelPermission stores manual and write, and keeps all in memory.
-func (m *Module) setPanelPermission(ctx context.Context, id int64, perm string) error {
+// setPanelPermission stores the level and makes it the default (B268).
+func (m *Module) setPanelPermission(ctx context.Context, row db.AiConversation, perm string) error {
 	switch perm {
+	case permManual, permWrite:
 	case permAll:
-		if err := auth.RequireElevated(ctx); err != nil {
+		def, err := m.defaultPermission(ctx)
+		if err != nil {
 			return err
 		}
-		m.mu.Lock()
-		m.panelAll[id] = m.now()
-		m.mu.Unlock()
-		return nil
-	case permManual, permWrite:
-		m.mu.Lock()
-		delete(m.panelAll, id)
-		m.mu.Unlock()
-		_, err := m.d.DB.ExecContext(ctx, "UPDATE ai_conversations SET permission=? WHERE id=?", perm, id)
+		if err := requireAllowAll(ctx, def == permAll || panelPermission(row) == permAll); err != nil {
+			return err
+		}
+	default:
+		return httpx.Invalid("权限只能是 manual、write 或 all")
+	}
+	if _, err := m.d.DB.ExecContext(ctx, "UPDATE ai_conversations SET permission=? WHERE id=?", perm, row.ID); err != nil {
 		return err
 	}
-	return httpx.Invalid("权限只能是 manual、write 或 all")
+	return m.d.Settings.Set(ctx, defaultPermissionSetting, perm)
 }
 
 // SetAiConversationSettings is PATCH /ai/conversations/{id}/settings.
@@ -193,7 +163,7 @@ func (m *Module) SetAiConversationSettings(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if body.Permission != nil {
-		if m.fail(w, r, m.setPanelPermission(ctx, id, string(*body.Permission))) {
+		if m.fail(w, r, m.setPanelPermission(ctx, row, string(*body.Permission))) {
 			return
 		}
 	}
@@ -335,8 +305,8 @@ func (m *Module) operateHost(ctx context.Context, raw json.RawMessage) (any, err
 	title := agent.Name + "：" + truncateRunes(strings.TrimSpace(in.Request), 60)
 	var row db.AiConversation
 	mode := hostModeFor(panel.permission)
-	err = m.d.DB.QueryRowContext(ctx, "INSERT INTO ai_conversations(title,created_at,updated_at,host_id,host_permission,host_permission_until) VALUES(?,?,?,?,?,?) RETURNING id,title,created_at,updated_at,host_id",
-		title, now, now, host.ID, mode, m.permissionUntil(mode)).Scan(&row.ID, &row.Title, &row.CreatedAt, &row.UpdatedAt, &row.HostID)
+	err = m.d.DB.QueryRowContext(ctx, "INSERT INTO ai_conversations(title,created_at,updated_at,host_id,host_permission) VALUES(?,?,?,?,?) RETURNING id,title,created_at,updated_at,host_id",
+		title, now, now, host.ID, mode).Scan(&row.ID, &row.Title, &row.CreatedAt, &row.UpdatedAt, &row.HostID)
 	if err != nil {
 		return nil, err
 	}

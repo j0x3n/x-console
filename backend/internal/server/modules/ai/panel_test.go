@@ -238,36 +238,67 @@ func TestPanelPermissionLevelsAndModel(t *testing.T) {
 		t.Fatalf("model sent: %v", got)
 	}
 
-	// all needs elevation, and goes back to manual after 2 hours.
+	// Turning all on needs elevation (B268).
 	if _, err := env.App.Deps.DB.Exec("UPDATE sessions SET elevated_until=?", time.Now().Add(-time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	status, raw := env.Do("PATCH", fmt.Sprintf("/ai/conversations/%d/settings", c.Id), map[string]any{"permission": "all"}, nil)
+	path := fmt.Sprintf("/ai/conversations/%d/settings", c.Id)
+	status, raw := env.Do("PATCH", path, map[string]any{"permission": "all"}, nil)
 	if status != http.StatusForbidden {
 		t.Fatalf("all without elevation: %d %s", status, raw)
 	}
+	if status, raw := env.Do("POST", "/ai/conversations", map[string]any{"permission": "all"}, nil); status != http.StatusForbidden {
+		t.Fatalf("new chat with all without elevation: %d %s", status, raw)
+	}
 	env.Elevate()
-	env.MustDo("PATCH", fmt.Sprintf("/ai/conversations/%d/settings", c.Id), map[string]any{"permission": "all"}, &updated)
-	if *updated.PanelPermission != api.AiPermissionAll || updated.PanelPermissionUntil == nil {
+	env.MustDo("PATCH", path, map[string]any{"permission": "all"}, &updated)
+	if *updated.PanelPermission != api.AiPermissionAll || updated.PanelPermissionUntil != nil {
 		t.Fatalf("all: %+v", updated)
 	}
-	later := time.Now().Add(2*time.Hour + time.Minute)
-	mod.SetNowForTest(func() time.Time { return later })
+	// It does not expire.
+	mod.SetNowForTest(func() time.Time { return time.Now().Add(1000 * time.Hour) })
 	env.MustDo("GET", fmt.Sprintf("/ai/conversations/%d", c.Id), nil, &detail)
-	if *detail.Conversation.PanelPermission != api.AiPermissionWrite {
-		t.Fatalf("after 2 hours: %+v", detail.Conversation.PanelPermission)
+	if *detail.Conversation.PanelPermission != api.AiPermissionAll {
+		t.Fatalf("after a long time: %+v", detail.Conversation.PanelPermission)
 	}
+	mod.SetNowForTest(time.Now)
 
-	// The default level for new conversations: manual or write, never all.
-	status, _ = env.Do("PUT", "/ai/model-settings", map[string]any{"defaultPermission": "all"}, nil)
-	if status != http.StatusBadRequest {
-		t.Fatalf("all as default: %d", status)
+	// The level chosen last is the default. While it is all, neither a new
+	// chat nor another chat asks again.
+	var settings api.AiModelSettings
+	env.MustDo("GET", "/ai/model-settings", nil, &settings)
+	if *settings.DefaultPermission != api.AiPermissionAll {
+		t.Fatalf("remembered: %v", *settings.DefaultPermission)
 	}
-	env.MustDo("PUT", "/ai/model-settings", map[string]any{"defaultPermission": "write",
-		"agent": map[string]any{"providerId": providerID, "model": "test-model"}}, nil)
+	var other api.Conversation
+	env.MustDo("POST", "/ai/conversations", map[string]any{"permission": "manual"}, &other)
+	env.MustDo("PATCH", path, map[string]any{"permission": "all"}, nil) // sets the default again
+	if _, err := env.App.Deps.DB.Exec("UPDATE sessions SET elevated_until=?", time.Now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
 	var fresh api.Conversation
+	env.MustDo("POST", "/ai/conversations", map[string]any{}, &fresh)
+	if *fresh.PanelPermission != api.AiPermissionAll {
+		t.Fatalf("new chat: %+v", fresh)
+	}
+	env.MustDo("PATCH", fmt.Sprintf("/ai/conversations/%d/settings", other.Id), map[string]any{"permission": "all"}, nil)
+
+	// Going down needs nothing; going up again does.
+	env.MustDo("PATCH", path, map[string]any{"permission": "write"}, nil)
 	env.MustDo("POST", "/ai/conversations", map[string]any{}, &fresh)
 	if *fresh.PanelPermission != api.AiPermissionWrite {
 		t.Fatalf("default write: %+v", fresh)
+	}
+	if status, _ := env.Do("PATCH", path, map[string]any{"permission": "all"}, nil); status != http.StatusForbidden {
+		t.Fatalf("all again: %d", status)
+	}
+
+	// The settings page can make all the default.
+	env.Elevate()
+	env.MustDo("PUT", "/ai/model-settings", map[string]any{"defaultPermission": "all",
+		"agent": map[string]any{"providerId": providerID, "model": "test-model"}}, nil)
+	env.MustDo("POST", "/ai/conversations", map[string]any{}, &fresh)
+	if *fresh.PanelPermission != api.AiPermissionAll {
+		t.Fatalf("default all: %+v", fresh)
 	}
 }

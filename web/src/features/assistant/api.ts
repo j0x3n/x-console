@@ -175,6 +175,8 @@ export function useSendMessage() {
     onSuccess: (id) => {
       qc.invalidateQueries({ queryKey: aiKeys.conversation(id) });
       qc.invalidateQueries({ queryKey: aiKeys.conversations });
+      // 新对话里选的权限会记成默认权限。
+      qc.invalidateQueries({ queryKey: aiKeys.modelSettings });
     },
   });
 }
@@ -433,8 +435,10 @@ export function useSetPermission() {
         );
       return mode === "all_auto" ? withElevation(call) : call();
     },
-    onSettled: (_d, _e, { id }) =>
-      qc.invalidateQueries({ queryKey: aiKeys.conversation(id) }),
+    onSettled: (_d, _e, { id }) => {
+      qc.invalidateQueries({ queryKey: aiKeys.conversation(id) });
+      qc.invalidateQueries({ queryKey: aiKeys.modelSettings });
+    },
   });
 }
 
@@ -513,8 +517,10 @@ export function useConversationSettings() {
         );
       return body.permission === "all" ? withElevation(call) : call();
     },
-    onSuccess: (_, { id }) => {
+    onSuccess: (_, { id, body }) => {
       qc.invalidateQueries({ queryKey: aiKeys.conversation(id) });
+      if (body.permission)
+        qc.invalidateQueries({ queryKey: aiKeys.modelSettings });
     },
   });
 }

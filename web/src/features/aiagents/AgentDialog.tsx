@@ -24,6 +24,20 @@ const ACCESS = [
   { value: "write_delete", label: "Read, write and delete" },
 ] as const;
 
+/** 内置 Agent 的 cliPermission：要不要先问（B268）。 */
+const CONFIRMATION = [
+  {
+    value: "workspace",
+    label: "Needs confirmation",
+    hint: "Deletes and risky actions ask you first.",
+  },
+  {
+    value: "full",
+    label: "No confirmation",
+    hint: "Deletes and risky actions run directly. Destructive commands still ask.",
+  },
+] as const;
+
 /** 新建或编辑 Agent（B47）。 */
 export default function AgentDialog({
   agent,
@@ -81,11 +95,11 @@ export default function AgentDialog({
       hostIds,
     };
     if (!agent) body.kind = kind;
+    body.cliPermission = permission;
     if (builtin) {
       body.access = access;
     } else {
       body.runnerAgentId = runner || null;
-      body.cliPermission = permission;
       body.repoIds = repoIds;
       body.autoBuild = autoBuild;
       body.buildRetries = retries;
@@ -271,7 +285,7 @@ export default function AgentDialog({
             )}
           </small>
         </div>
-        {builtin ? (
+        {builtin && (
           <div className="xc-field">
             <span>{t("Access")}</span>
             <div className="aiagent-kinds">
@@ -291,9 +305,30 @@ export default function AgentDialog({
             </div>
             <small>
               {t(
-                "The same rules as API tokens. Running commands, power and settings are never available.",
+                "The same scopes as API tokens. Commands and device control follow the confirmation setting below.",
               )}
             </small>
+          </div>
+        )}
+        {builtin ? (
+          <div className="xc-field">
+            <span>{t("Confirmation")}</span>
+            <div className="aiagent-kinds">
+              {CONFIRMATION.map((c) => (
+                <label key={c.value} className="elevation-mode">
+                  <input
+                    type="radio"
+                    name="permission"
+                    checked={permission === c.value}
+                    onChange={() => setPermission(c.value)}
+                  />
+                  <span>
+                    <strong>{t(c.label)}</strong>
+                    <small>{t(c.hint)}</small>
+                  </span>
+                </label>
+              ))}
+            </div>
           </div>
         ) : (
           <>

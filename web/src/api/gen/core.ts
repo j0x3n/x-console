@@ -574,6 +574,8 @@ export interface components {
             totpEnabled?: boolean;
             /** Format: date-time */
             elevatedUntil?: string;
+            /** @description B268。按当前验证方式，现在能不能做高危操作。只在已登录时返回 */
+            elevated?: boolean;
         };
         Credentials: {
             username: string;

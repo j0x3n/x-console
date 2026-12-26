@@ -624,6 +624,7 @@ components:
           type: boolean
           description: 是否开了两步验证。只在已登录时返回
         elevatedUntil: { type: string, format: date-time }
+        elevated: { type: boolean, description: B268。按当前验证方式，现在能不能做高危操作。只在已登录时返回 }
     Credentials:
       type: object
       required: [username, password]

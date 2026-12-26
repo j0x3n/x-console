@@ -271,7 +271,10 @@ type AuditEntry struct {
 
 // AuthStatus defines model for AuthStatus.
 type AuthStatus struct {
-	Authenticated bool       `json:"authenticated"`
+	Authenticated bool `json:"authenticated"`
+
+	// Elevated B268。按当前验证方式，现在能不能做高危操作。只在已登录时返回
+	Elevated      *bool      `json:"elevated,omitempty"`
 	ElevatedUntil *time.Time `json:"elevatedUntil,omitempty"`
 
 	// SetupRequired 还没有用户，需要先走初始化

@@ -36,6 +36,7 @@ type fakeRunner struct {
 	runs    []contracts.ToolRun
 	session *auth.Session
 	release chan struct{}
+	err     error // returned with the text
 }
 
 func (f *fakeRunner) RunTools(ctx context.Context, in contracts.ToolRun) (string, error) {
@@ -51,7 +52,7 @@ func (f *fakeRunner) RunTools(ctx context.Context, in contracts.ToolRun) (string
 	case <-ctx.Done():
 		return "", ctx.Err()
 	}
-	return "拆成了 3 条清单。", nil
+	return "拆成了 3 条清单。", f.err
 }
 
 type comment struct {
@@ -213,6 +214,38 @@ func TestAssignBuiltinAgent(t *testing.T) {
 	if !strings.Contains(list[1].Body, "开始处理") || list[2].Body != "拆成了 3 条清单。" || *list[2].Author != fmt.Sprintf("agent:%d", a.ID) {
 		t.Fatalf("comments: %+v", list)
 	}
+}
+
+// B268, B269: a "never ask" agent runs with auto approval, and a run stopped
+// at the tool limit keeps the summary but counts as not finished.
+func TestBuiltinFullPermissionAndToolLimit(t *testing.T) {
+	env := testutil.New(t)
+	runner := &fakeRunner{release: make(chan struct{}), err: contracts.ErrToolLimit}
+	close(runner.release)
+	module.Provide[contracts.ToolRunner](env.App.Deps.Registry, contracts.ToolRunnerKey, runner)
+	c := newCard(t, env)
+	input := map[string]any{"name": "整理员", "kind": "builtin", "model": "1:model", "cliPermission": "full"}
+	if _, err := env.App.Deps.DB.Exec("UPDATE sessions SET elevated_until=NULL"); err != nil {
+		t.Fatal(err)
+	}
+	if status, raw := env.Do(http.MethodPost, "/ai-agents", input, nil); status != http.StatusForbidden {
+		t.Fatalf("full without elevation: %d %s", status, raw)
+	}
+	env.Elevate()
+	var a agent
+	env.MustDo(http.MethodPost, "/ai-agents", input, &a)
+	env.MustDo(http.MethodPost, fmt.Sprintf("/ai-agents/%d/assign", a.ID), map[string]any{"issueKey": c.Key}, nil)
+	list := waitComments(t, env, c.Key, 3)
+	if list[2].Body != "没做完：拆成了 3 条清单。" {
+		t.Fatalf("comments: %+v", list)
+	}
+	if run := runner.runs[0]; !run.AutoApprove {
+		t.Fatalf("run: %+v", run)
+	}
+	var status string
+	waitFor(t, func() bool {
+		return env.App.Deps.DB.QueryRow("SELECT status FROM ai_agent_runs WHERE agent_id=?", a.ID).Scan(&status) == nil && status == "failed"
+	})
 }
 
 func waitFor(t *testing.T, cond func() bool) {

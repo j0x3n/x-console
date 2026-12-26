@@ -3,6 +3,7 @@ package ai_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -54,11 +55,16 @@ func TestRunToolsForBuiltinAgent(t *testing.T) {
 		t.Fatalf("refused tool result: %+v", last)
 	}
 
-	// The loop stops after MaxTurns.
-	for i := 0; i < 3; i++ {
+	// The loop stops after MaxTurns: one more request without tools sums up.
+	for i := 0; i < 2; i++ {
 		fake.Queue(llm.Result{ToolCalls: []llm.ToolCall{{ID: "x", Name: "notes__search", Arguments: json.RawMessage(`{}`)}}}, nil)
 	}
-	if _, err := runner.RunTools(ctx, contracts.ToolRun{Model: "1:m", Access: "read", MaxTurns: 2}); err == nil {
-		t.Fatal("no turn limit")
+	fake.Queue(llm.Result{Text: "搜了两次，还没整理。"}, nil)
+	text, err = runner.RunTools(ctx, contracts.ToolRun{Model: "1:m", Access: "read", MaxTurns: 2})
+	if !errors.Is(err, contracts.ErrToolLimit) || text != "搜了两次，还没整理。" {
+		t.Fatalf("turn limit: %q %v", text, err)
+	}
+	if last := fake.Calls[len(fake.Calls)-1]; len(last.Tools) != 0 {
+		t.Fatalf("summary request carries tools: %d", len(last.Tools))
 	}
 }
