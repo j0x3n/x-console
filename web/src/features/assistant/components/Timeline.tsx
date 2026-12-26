@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Link } from "react-router";
 import {
   AlertTriangle,
@@ -22,6 +22,9 @@ import {
   summarizeInput,
   type TimelineItem,
 } from "../logic";
+
+// B273：改菜谱的确认卡片显示改动前后，代码在菜谱模块里，用到时才加载。
+const RecipeUpdateDiff = lazy(() => import("../../recipes/UpdateApproval"));
 
 export default function Timeline({ items }: { items: TimelineItem[] }) {
   return (
@@ -141,19 +144,25 @@ function ActionCard({ item }: { item: ActionItem }) {
           )}
           {reason && <p className="ai-action-reason">{reason}</p>}
           {command && <pre className="ai-command">$ {command}</pre>}
-          <dl className="ai-params">
-            {params.map(([k, v]) => (
-              <div key={k}>
-                <dt>{k}</dt>
-                <dd>{typeof v === "string" ? v : JSON.stringify(v)}</dd>
-              </div>
-            ))}
-            {params.length === 0 && !command && (
-              <div>
-                <dd className="ai-muted">{t("No parameters")}</dd>
-              </div>
-            )}
-          </dl>
+          {waiting && item.action === "recipes.update" ? (
+            <Suspense fallback={null}>
+              <RecipeUpdateDiff input={item.input} />
+            </Suspense>
+          ) : (
+            <dl className="ai-params">
+              {params.map(([k, v]) => (
+                <div key={k}>
+                  <dt>{k}</dt>
+                  <dd>{typeof v === "string" ? v : JSON.stringify(v)}</dd>
+                </div>
+              ))}
+              {params.length === 0 && !command && (
+                <div>
+                  <dd className="ai-muted">{t("No parameters")}</dd>
+                </div>
+              )}
+            </dl>
+          )}
           {resultText && <pre className="ai-result">{folded.text}</pre>}
           {folded.hidden > 0 && (
             <button

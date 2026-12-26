@@ -11,6 +11,7 @@ import {
   ArrowUp,
   ChefHat,
   Clock,
+  GitCompare,
   Plus,
   Save,
   Trash2,
@@ -20,6 +21,7 @@ import {
 import { errorMessage, isNotLive, unwrap } from "../../api/client";
 import MarkdownEditor from "../../components/markdown/MarkdownEditor";
 import { confirmAction } from "../../components/ui/ConfirmDialog";
+import Dialog from "../../components/ui/Dialog";
 import PageHeading from "../../components/ui/PageHeading";
 import { ErrorState, Loading, NotLive } from "../../components/ui/States";
 import { useT } from "../../contexts/LanguageContext";
@@ -38,8 +40,10 @@ import {
   type RecipeStep,
   type RecipeTimer,
 } from "./api";
+import { diffRecipe } from "./diff";
 import { ParseError } from "./ImportDialog";
 import { NUTRITION, NUTRITION_LABELS, toggleNutrition } from "./pick";
+import RecipeDiffView from "./RecipeDiffView";
 import {
   addTag,
   emptyDraft,
@@ -96,6 +100,7 @@ function Editor({ id, initial }: { id: number; initial: Draft | null }) {
   const [draft, setDraft] = useState<Draft>(start);
   const saved = useRef(JSON.stringify(initial ?? emptyDraft()));
   const [saving, setSaving] = useState(false);
+  const [comparing, setComparing] = useState(false);
   const create = useCreateRecipe();
   const update = useUpdateRecipe();
   const accept = useUpdateCandidate();
@@ -193,16 +198,48 @@ function Editor({ id, initial }: { id: number; initial: Draft | null }) {
       <PageHeading
         title={pageTitle}
         aside={
-          <button
-            className="xc-btn primary"
-            title={t("Save")}
-            disabled={saving}
-            onClick={onSave}
-          >
-            <Save size={15} /> <span>{t("Save")}</span>
-          </button>
+          <>
+            {initial && id > 0 && (
+              <button
+                className="xc-btn"
+                title={t("View changes")}
+                onClick={() => setComparing(true)}
+              >
+                <GitCompare size={15} /> <span>{t("View changes")}</span>
+              </button>
+            )}
+            <button
+              className="xc-btn primary"
+              title={t("Save")}
+              disabled={saving}
+              onClick={onSave}
+            >
+              <Save size={15} /> <span>{t("Save")}</span>
+            </button>
+          </>
         }
       />
+      {comparing && initial && (
+        <Dialog
+          open
+          wide
+          title={t("View changes")}
+          onClose={() => setComparing(false)}
+          footer={
+            <button className="xc-btn" onClick={() => setComparing(false)}>
+              {t("Dismiss")}
+            </button>
+          }
+        >
+          {/* initial 是服务器上现在的版本，两边都按保存时的整理方式比 */}
+          <RecipeDiffView
+            diff={diffRecipe(
+              toDraft(toInput(initial)),
+              toDraft(toInput(draft)),
+            )}
+          />
+        </Dialog>
+      )}
       {fromNote > 0 && (parse.isPending || note.isPending) && (
         <div className="xc-card recipes-parsing">
           <WandSparkles size={15} />

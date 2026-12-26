@@ -1075,3 +1075,54 @@
     width: 100%;
   }
 }
+
+/* B273：改动对比，编辑页弹窗和 AI 确认卡片共用 */
+.recipes-diff,
+.recipes-diff section,
+.recipes-approval {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.recipes-diff {
+  gap: 16px;
+}
+.recipes-diff h3 {
+  margin: 0;
+  font-size: var(--fs-12-5);
+  color: var(--xc-muted);
+}
+.recipes-diff-item,
+.recipes-diff-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.recipes-diff-item {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--xc-border);
+}
+.recipes-diff-item:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+.recipes-diff-row small {
+  color: var(--xc-muted);
+}
+.recipes-diff del,
+.recipes-diff ins {
+  padding: 0 4px;
+  border-radius: 4px;
+  white-space: pre-wrap;
+}
+.recipes-diff del {
+  background: var(--xc-danger-soft);
+}
+.recipes-diff ins {
+  background: var(--xc-ok-soft);
+  text-decoration: none;
+}

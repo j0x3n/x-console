@@ -1,9 +1,12 @@
 package recipes
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"math"
+	"net/http"
+	"strconv"
 
 	"github.com/j0x3n/x-console/backend/internal/server/actions"
 	"github.com/j0x3n/x-console/backend/internal/server/httpx"
@@ -11,14 +14,39 @@ import (
 	"github.com/j0x3n/x-console/backend/internal/server/modules/recipes/db"
 )
 
-const recipeInputSchema = `{"type":"object","properties":{
-"title":{"type":"string"},"summary":{"type":"string"},"servings":{"type":"string"},"totalMinutes":{"type":"integer","minimum":1,"maximum":10080},
-"ingredients":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"amount":{"type":"string"},"note":{"type":"string"}},"required":["name"],"additionalProperties":false}},
-"steps":{"type":"array","items":{"type":"object","properties":{"title":{"type":"string"},"text":{"type":"string"},
+const stepProperties = `"title":{"type":"string"},"text":{"type":"string"},
 "timers":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"},"seconds":{"type":"integer"},"maxSeconds":{"type":"integer"}},"required":["label","seconds"],"additionalProperties":false}},
-"ingredients":{"type":"array","items":{"type":"integer"}}},"required":["text"],"additionalProperties":false}},
-"tips":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}},"sourceUrl":{"type":"string"}},
+"ingredients":{"type":"array","items":{"type":"integer"}}`
+
+const recipeProperties = `"title":{"type":"string"},"summary":{"type":"string"},"servings":{"type":"string"},"totalMinutes":{"type":"integer","minimum":1,"maximum":10080},
+"ingredients":{"type":"array","items":{"type":"object","properties":{"name":{"type":"string"},"amount":{"type":"string"},"note":{"type":"string"}},"required":["name"],"additionalProperties":false}},
+"steps":{"type":"array","items":{"type":"object","properties":{` + stepProperties + `},"required":["text"],"additionalProperties":false}},
+"tips":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}},"sourceUrl":{"type":"string"}`
+
+const recipeInputSchema = `{"type":"object","properties":{` + recipeProperties + `,"allowDuplicate":{"type":"boolean"}},
 "required":["title"],"additionalProperties":false}`
+
+const recipeUpdateSchema = `{"type":"object","properties":{"id":{"type":"integer"},` + recipeProperties + `,
+"nutrition":{"type":"array","items":{"type":"string","enum":` + nutritionEnum + `}},
+"stepEdits":{"type":"array","items":{"type":"object","properties":{"op":{"type":"string","enum":["update","insert","delete"]},"index":{"type":"integer","minimum":0},
+"step":{"type":"object","properties":{` + stepProperties + `},"additionalProperties":false}},"required":["op","index"],"additionalProperties":false}}},
+"required":["id"],"additionalProperties":false}`
+
+// titleTaken refuses a second copy of a dish: the model used to make one when
+// it was asked to change a recipe.
+func (m *Module) titleTaken(ctx context.Context, title string) error {
+	rows, err := m.q.ListRecipes(ctx)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if titleKey(row.Title) == titleKey(title) {
+			return httpx.NewError(http.StatusConflict, "recipe_exists", "已经有同名菜谱“"+row.Title+"”，id 是 "+strconv.FormatInt(row.ID, 10)+
+				"。修改它用 recipes.update。确实要另建一份时加 allowDuplicate: true")
+		}
+	}
+	return nil
+}
 
 func (m *Module) registerActions() {
 	m.d.Actions.Register(actions.Action{
@@ -76,7 +104,9 @@ func (m *Module) registerActions() {
 			"Ingredients have name, amount (like \"1 汤匙\") and note (like \"切段\"). Steps have text, an optional title, timers " +
 			"(label, seconds, optional maxSeconds when the time is a range) and ingredients (indexes into the ingredient list, from 0). " +
 			"Put other remarks in tips as Markdown, also remarks about the whole dish such as 以上调料按口味增减. " +
-			"An ingredient a step only takes out or throws away is not one of its ingredients. Give 3 to 6 tags such as taste, cuisine and main ingredient.",
+			"An ingredient a step only takes out or throws away is not one of its ingredients. Give 3 to 6 tags such as taste, cuisine and main ingredient. " +
+			"This is only for new recipes: to change a saved one use recipes.update. When a recipe with the same title exists this fails " +
+			"and tells its id; set allowDuplicate true only if the user wants a second copy.",
 		Input:  actions.Schema(recipeInputSchema),
 		Effect: actions.Write,
 		Run: func(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -84,12 +114,50 @@ func (m *Module) registerActions() {
 			if err := json.Unmarshal(raw, &in); err != nil {
 				return nil, err
 			}
+			var opts struct {
+				AllowDuplicate bool `json:"allowDuplicate"`
+			}
+			if err := json.Unmarshal(raw, &opts); err != nil {
+				return nil, err
+			}
+			if !opts.AllowDuplicate {
+				if err := m.titleTaken(ctx, in.Title); err != nil {
+					return nil, err
+				}
+			}
 			v, err := m.create(ctx, in)
 			m.auditRecipe(ctx, "recipe.create", v.Id, in.Title, "ai", err)
 			if err != nil {
 				return nil, err
 			}
 			return v, nil
+		},
+	})
+	m.d.Actions.Register(actions.Action{
+		Name:  "recipes.update",
+		Title: "修改菜谱",
+		Description: "Change a saved recipe in place. It keeps its id, cooking records, ratings and source note. Use this, not recipes.create, " +
+			"whenever the user wants a saved recipe changed. Read it with recipes.get first. Only the fields given change. " +
+			"`ingredients` and `steps` replace the whole list; when only `ingredients` is given, the steps follow the ingredients by name. " +
+			"To change a few steps give `stepEdits` instead of `steps`: each item has `op` (update, insert or delete) and `index`, " +
+			"counted from 0 in the recipe as it is before this call. insert puts a new step before that index (the number of steps appends). " +
+			"For update, `step` holds only the fields to change. Ingredient indexes inside steps refer to the new ingredient list when " +
+			"`ingredients` is given. Returns id, title and the list of changes.",
+		Input:  actions.Schema(recipeUpdateSchema),
+		Effect: actions.Write,
+		Run: func(ctx context.Context, raw json.RawMessage) (any, error) {
+			var in recipeEdit
+			dec := json.NewDecoder(bytes.NewReader(raw))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&in); err != nil {
+				return nil, httpx.Invalid("参数格式不正确: " + err.Error())
+			}
+			v, changes, err := m.edit(ctx, in)
+			m.auditRecipe(ctx, "recipe.update", in.ID, v.Title, "ai", err)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"id": v.Id, "title": v.Title, "changes": changes}, nil
 		},
 	})
 	m.d.Actions.Register(actions.Action{

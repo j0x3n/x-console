@@ -62,6 +62,7 @@ import {
   RouterProvider,
   Routes,
 } from "react-router";
+import Timeline from "../assistant/components/Timeline";
 import CookPage from "./CookPage";
 import DiscoverPage from "./DiscoverPage";
 import RecipeEditPage from "./RecipeEditPage";
@@ -474,5 +475,92 @@ describe("B211 找新菜谱", () => {
         }
       ).sourceUrl,
     ).toBe("https://example.com/lazi");
+  });
+});
+
+describe("B273 查看改动", () => {
+  it("编辑页列出和已保存版本的差异", async () => {
+    api.routes.set("GET /recipes/1", () => ({ status: 200, body: chicken }));
+    const router = createMemoryRouter(
+      [{ path: "/recipes/:id/edit", element: <RecipeEditPage /> }],
+      { initialEntries: ["/recipes/1/edit"] },
+    );
+    render(
+      <QueryClientProvider client={client()}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "查看改动" }));
+    expect(screen.getByText("没有改动")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "关闭" }));
+    fireEvent.change(screen.getByDisplayValue("放入花椒、八角炒香。"), {
+      target: { value: "放入花椒、八角小火炒香。" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "查看改动" }));
+    expect(
+      screen.getByText("放入花椒、八角小火炒香。", { selector: "ins" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("放入花椒、八角炒香。", { selector: "del" }),
+    ).toBeTruthy();
+    expect(screen.getByText(/第 2 步/)).toBeTruthy();
+  });
+
+  const waiting = (input: Record<string, unknown>) => (
+    <QueryClientProvider client={client()}>
+      <Timeline
+        items={[
+          {
+            kind: "action",
+            key: "a1",
+            action: "recipes.update",
+            title: "修改菜谱",
+            effect: "write",
+            input,
+            status: "waiting",
+            pending: {
+              id: 5,
+              conversationId: 1,
+              toolUseId: "t1",
+              action: "recipes.update",
+              input,
+              status: "pending",
+            },
+          },
+        ]}
+      />
+    </QueryClientProvider>
+  );
+
+  it("待确认卡片显示改动前后", async () => {
+    api.routes.set("GET /recipes/1", () => ({ status: 200, body: chicken }));
+    render(
+      waiting({
+        id: 1,
+        stepEdits: [
+          {
+            op: "update",
+            index: 0,
+            step: { timers: [{ label: "泡血水", seconds: 3600 }] },
+          },
+        ],
+      }),
+    );
+    expect(
+      await screen.findByText("泡血水 1 小时", { selector: "ins" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("泡血水 30 分钟", { selector: "del" }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Approve|确认/ })).toBeTruthy();
+  });
+
+  it("菜谱已删除或改动应用不了时写明", async () => {
+    render(waiting({ id: 9, title: "a" }));
+    expect(await screen.findByText("菜谱不存在或已删除。")).toBeTruthy();
+    cleanup();
+    api.routes.set("GET /recipes/1", () => ({ status: 200, body: chicken }));
+    render(waiting({ id: 1, stepEdits: [{ op: "delete", index: 7 }] }));
+    expect(await screen.findByText(/第 8 步不存在/)).toBeTruthy();
   });
 });

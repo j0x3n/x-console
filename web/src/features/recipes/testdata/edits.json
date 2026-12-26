@@ -1,0 +1,286 @@
+{
+  "recipe": {
+    "title": "干锅香辣虾",
+    "ingredients": [
+      { "name": "虾", "amount": "500 克" },
+      { "name": "土豆", "amount": "2 个" },
+      { "name": "干辣椒", "amount": "10 个" },
+      { "name": "花椒", "amount": "1 把" },
+      { "name": "盐", "amount": "1 勺" }
+    ],
+    "steps": [
+      {
+        "title": "处理虾",
+        "text": "虾开背去虾线",
+        "timers": [],
+        "ingredients": [0]
+      },
+      {
+        "title": "炸土豆",
+        "text": "土豆切条，下锅炸熟捞出",
+        "timers": [{ "label": "炸土豆", "seconds": 300 }],
+        "ingredients": [1]
+      },
+      {
+        "title": "土豆复炸",
+        "text": "油温升高后土豆复炸 30 秒",
+        "timers": [{ "label": "复炸", "seconds": 30 }],
+        "ingredients": [1]
+      },
+      {
+        "title": "翻炒",
+        "text": "下干辣椒和花椒爆香，倒入虾和土豆翻炒，加盐",
+        "timers": [],
+        "ingredients": [2, 3, 0, 1, 4]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "change the double fry step and its timer",
+      "input": {
+        "stepEdits": [
+          {
+            "op": "update",
+            "index": 2,
+            "step": {
+              "text": "油温升高后土豆复炸 1 分钟至金黄",
+              "timers": [{ "label": "复炸", "seconds": 60 }]
+            }
+          }
+        ]
+      },
+      "want": {
+        "ingredients": [
+          "虾 500 克",
+          "土豆 2 个",
+          "干辣椒 10 个",
+          "花椒 1 把",
+          "盐 1 勺"
+        ],
+        "steps": [
+          ["处理虾", "虾开背去虾线", [], [0]],
+          ["炸土豆", "土豆切条，下锅炸熟捞出", [["炸土豆", 300]], [1]],
+          ["土豆复炸", "油温升高后土豆复炸 1 分钟至金黄", [["复炸", 60]], [1]],
+          [
+            "翻炒",
+            "下干辣椒和花椒爆香，倒入虾和土豆翻炒，加盐",
+            [],
+            [2, 3, 0, 1, 4]
+          ]
+        ]
+      }
+    },
+    {
+      "name": "indexes count in the recipe before the change",
+      "input": {
+        "stepEdits": [
+          { "op": "insert", "index": 3, "step": { "text": "沥油" } },
+          { "op": "delete", "index": 0 },
+          { "op": "insert", "index": 3, "step": { "text": " 备好配料 " } },
+          { "op": "update", "index": 1, "step": { "timers": [] } },
+          {
+            "op": "insert",
+            "index": 4,
+            "step": { "title": "出锅", "text": "装盘" }
+          }
+        ]
+      },
+      "want": {
+        "steps": [
+          ["炸土豆", "土豆切条，下锅炸熟捞出", [], [1]],
+          ["土豆复炸", "油温升高后土豆复炸 30 秒", [["复炸", 30]], [1]],
+          ["", "沥油", [], []],
+          ["", "备好配料", [], []],
+          [
+            "翻炒",
+            "下干辣椒和花椒爆香，倒入虾和土豆翻炒，加盐",
+            [],
+            [2, 3, 0, 1, 4]
+          ],
+          ["出锅", "装盘", [], []]
+        ]
+      }
+    },
+    {
+      "name": "new ingredient list, steps follow by name",
+      "input": {
+        "ingredients": [
+          { "name": "土豆", "amount": "3 个" },
+          { "name": "虾", "amount": "500 克" },
+          { "name": "干辣椒", "amount": "10 个" },
+          { "name": "盐", "amount": "1 勺" },
+          { "name": "蒜", "amount": "3 瓣" }
+        ]
+      },
+      "want": {
+        "ingredients": [
+          "土豆 3 个",
+          "虾 500 克",
+          "干辣椒 10 个",
+          "盐 1 勺",
+          "蒜 3 瓣"
+        ],
+        "steps": [
+          ["处理虾", "虾开背去虾线", [], [1]],
+          ["炸土豆", "土豆切条，下锅炸熟捞出", [["炸土豆", 300]], [0]],
+          ["土豆复炸", "油温升高后土豆复炸 30 秒", [["复炸", 30]], [0]],
+          [
+            "翻炒",
+            "下干辣椒和花椒爆香，倒入虾和土豆翻炒，加盐",
+            [],
+            [2, 1, 0, 3]
+          ]
+        ]
+      }
+    },
+    {
+      "name": "new ingredients together with step edits",
+      "input": {
+        "ingredients": [
+          { "name": "虾", "amount": "500 克" },
+          { "name": "蒜", "amount": "3 瓣" }
+        ],
+        "stepEdits": [
+          {
+            "op": "update",
+            "index": 3,
+            "step": { "text": "下蒜和虾翻炒", "ingredients": [1, 0] }
+          },
+          { "op": "delete", "index": 1 },
+          { "op": "delete", "index": 2 }
+        ]
+      },
+      "want": {
+        "ingredients": ["虾 500 克", "蒜 3 瓣"],
+        "steps": [
+          ["处理虾", "虾开背去虾线", [], [0]],
+          ["翻炒", "下蒜和虾翻炒", [], [1, 0]]
+        ]
+      }
+    },
+    {
+      "name": "whole step list",
+      "input": {
+        "steps": [{ "text": "虾和土豆一起翻炒", "ingredients": [0, 1] }]
+      },
+      "want": { "steps": [["", "虾和土豆一起翻炒", [], [0, 1]]] }
+    },
+    { "name": "empty edit", "input": {}, "error": "没有要修改的内容" },
+    {
+      "name": "only the source note",
+      "input": { "sourceNoteId": 9 },
+      "error": "没有要修改的内容"
+    },
+    {
+      "name": "steps and stepEdits",
+      "input": {
+        "steps": [{ "text": "a" }],
+        "stepEdits": [{ "op": "delete", "index": 0 }]
+      },
+      "error": "不能同时给"
+    },
+    {
+      "name": "update past the end",
+      "input": {
+        "stepEdits": [{ "op": "update", "index": 4, "step": { "text": "a" } }]
+      },
+      "error": "第 5 步不存在"
+    },
+    {
+      "name": "delete a negative index",
+      "input": { "stepEdits": [{ "op": "delete", "index": -1 }] },
+      "error": "不存在"
+    },
+    {
+      "name": "insert past the end",
+      "input": {
+        "stepEdits": [{ "op": "insert", "index": 5, "step": { "text": "a" } }]
+      },
+      "error": "超出范围"
+    },
+    {
+      "name": "insert without text",
+      "input": {
+        "stepEdits": [{ "op": "insert", "index": 0, "step": { "title": "a" } }]
+      },
+      "error": "缺少正文"
+    },
+    {
+      "name": "update without fields",
+      "input": { "stepEdits": [{ "op": "update", "index": 0, "step": {} }] },
+      "error": "没有要修改的内容"
+    },
+    {
+      "name": "unknown op",
+      "input": { "stepEdits": [{ "op": "swap", "index": 0 }] },
+      "error": "op 只能是"
+    },
+    {
+      "name": "no index",
+      "input": { "stepEdits": [{ "op": "delete" }] },
+      "error": "缺少 index"
+    },
+    {
+      "name": "two edits on one step",
+      "input": {
+        "stepEdits": [
+          { "op": "update", "index": 1, "step": { "text": "a" } },
+          { "op": "delete", "index": 1 }
+        ]
+      },
+      "error": "第 2 步改了两次"
+    },
+    {
+      "name": "delete every step",
+      "input": {
+        "stepEdits": [
+          { "op": "delete", "index": 0 },
+          { "op": "delete", "index": 1 },
+          { "op": "delete", "index": 2 },
+          { "op": "delete", "index": 3 }
+        ]
+      },
+      "error": "不能删掉全部步骤"
+    },
+    {
+      "name": "empty step list",
+      "input": { "steps": [] },
+      "error": "不能删掉全部步骤"
+    },
+    {
+      "name": "ingredient index out of range in an edit",
+      "input": {
+        "stepEdits": [
+          { "op": "update", "index": 0, "step": { "ingredients": [9] } }
+        ]
+      },
+      "error": "超出了食材清单"
+    },
+    {
+      "name": "ingredient index out of range in the new list",
+      "input": {
+        "ingredients": [{ "name": "虾" }],
+        "steps": [{ "text": "a", "ingredients": [1] }]
+      },
+      "error": "超出了食材清单"
+    },
+    {
+      "name": "empty title",
+      "input": { "title": " " },
+      "error": "菜名不能为空"
+    },
+    {
+      "name": "ingredient without a name",
+      "input": { "ingredients": [{ "name": " " }] },
+      "error": "第 1 个食材的名称不能为空"
+    },
+    {
+      "name": "empty step text",
+      "input": {
+        "stepEdits": [{ "op": "update", "index": 0, "step": { "text": "  " } }]
+      },
+      "error": "正文不能为空"
+    }
+  ]
+}
