@@ -18,6 +18,7 @@ import (
 	"github.com/j0x3n/x-console/backend/internal/server/module"
 	"github.com/j0x3n/x-console/backend/internal/server/modules/ai/llm"
 	"github.com/j0x3n/x-console/backend/pkg/protocol"
+	"github.com/j0x3n/x-console/backend/pkg/rpc"
 )
 
 type Runner struct {
@@ -26,6 +27,24 @@ type Runner struct {
 	// BackupBase replaces /tmp as the parent of the backup directory on
 	// Linux and macOS. Tests set it; empty means /tmp.
 	BackupBase string
+	// Idle is how long a file stream may stay silent; 0 means a minute.
+	Idle time.Duration
+}
+
+// recv is Stream.Recv that gives up on a silent machine. Without it a file
+// tool, and the reply that runs it, would wait for ever (B272).
+func (r Runner) recv(ctx context.Context, s *rpc.Stream) ([]byte, error) {
+	idle := r.Idle
+	if idle <= 0 {
+		idle = time.Minute
+	}
+	wait, cancel := context.WithTimeout(ctx, idle)
+	defer cancel()
+	data, err := s.Recv(wait)
+	if err != nil && ctx.Err() == nil && errors.Is(wait.Err(), context.DeadlineExceeded) {
+		return nil, errors.New("超时：机器长时间没有返回数据")
+	}
+	return data, err
 }
 
 func schema(fields map[string]string, required ...string) json.RawMessage {
@@ -50,6 +69,9 @@ func Tools() []llm.Tool {
 		{Name: "host__list_containers", Description: "列出容器。", Parameters: schema(nil)},
 		{Name: "host__service_action", Description: "启动、停止或重启服务。", Parameters: schema(map[string]string{"name": "服务名", "action": "start、stop 或 restart"}, "name", "action")},
 		{Name: "host__container_action", Description: "启动、停止或重启容器。", Parameters: schema(map[string]string{"id": "容器 ID", "action": "start、stop 或 restart"}, "id", "action")},
+		{Name: "host__list_drive", Description: "列出面板云盘里一个文件夹的内容，最多 500 条。path 是云盘里的文件夹路径，/ 是根目录。云盘和当前机器的文件系统是两个地方。", Parameters: schema(map[string]string{"path": "云盘文件夹路径"}, "path")},
+		{Name: "host__upload_to_drive", Description: "把当前机器上的一个文件存进面板云盘，最大 1 GB。hostPath 是机器上的完整路径，driveFolder 是云盘文件夹路径，/ 是根目录，不存在会新建。name 可以另起文件名。onConflict 是同名时的处理：fail（默认，报错）或 rename（自动加序号）。", Parameters: json.RawMessage(`{"type":"object","properties":{"hostPath":{"type":"string"},"driveFolder":{"type":"string"},"name":{"type":"string"},"onConflict":{"type":"string","enum":["fail","rename"]},"reason":{"type":"string","description":"为什么要做这一步"}},"required":["reason","hostPath","driveFolder"],"additionalProperties":false}`)},
+		{Name: "host__download_from_drive", Description: "把面板云盘里的一个文件放到当前机器。driveId 和 drivePath 给一个。hostPath 是机器上的完整目标路径，以斜杠结尾表示沿用云盘里的文件名。目标已有同名文件时报错，overwrite 为 true 才覆盖。", Parameters: json.RawMessage(`{"type":"object","properties":{"driveId":{"type":"integer"},"drivePath":{"type":"string"},"hostPath":{"type":"string"},"overwrite":{"type":"boolean"},"reason":{"type":"string","description":"为什么要做这一步"}},"required":["reason","hostPath"],"additionalProperties":false}`)},
 	}
 }
 
@@ -90,6 +112,13 @@ func (r Runner) Run(ctx context.Context, name string, input json.RawMessage) (an
 		Name      string `json:"name"`
 		ID        string `json:"id"`
 		Action    string `json:"action"`
+
+		HostPath    string `json:"hostPath"`
+		DriveFolder string `json:"driveFolder"`
+		DrivePath   string `json:"drivePath"`
+		DriveID     int64  `json:"driveId"`
+		OnConflict  string `json:"onConflict"`
+		Overwrite   bool   `json:"overwrite"`
 	}
 	if err := json.Unmarshal(input, &args); err != nil {
 		return nil, fmt.Errorf("工具参数无效: %w", err)
@@ -223,8 +252,34 @@ func (r Runner) Run(ctx context.Context, name string, input json.RawMessage) (an
 		}
 		err := r.call(ctx, protocol.CapDocker, protocol.MethodDockerAction, protocol.DockerActionParams{ID: args.ID, Action: args.Action}, nil)
 		return map[string]any{"id": args.ID, "action": args.Action}, err
+	case "host__list_drive":
+		drive, err := r.drive()
+		if err != nil {
+			return nil, err
+		}
+		return drive.ListFolder(ctx, args.Path)
+	case "host__upload_to_drive":
+		drive, err := r.drive()
+		if err != nil {
+			return nil, err
+		}
+		return drive.FromHost(ctx, contracts.HostUpload{HostID: r.HostID, HostPath: args.HostPath, Folder: args.DriveFolder, Name: args.Name, OnConflict: args.OnConflict})
+	case "host__download_from_drive":
+		drive, err := r.drive()
+		if err != nil {
+			return nil, err
+		}
+		return drive.ToHost(ctx, contracts.HostDownload{HostID: r.HostID, ID: args.DriveID, DrivePath: args.DrivePath, HostPath: args.HostPath, Overwrite: args.Overwrite})
 	}
 	return nil, errors.New("未知的机器工具")
+}
+
+func (r Runner) drive() (contracts.DriveTransfers, error) {
+	drive, ok := module.Lookup[contracts.DriveTransfers](r.Deps.Registry, contracts.DriveTransfersKey)
+	if !ok {
+		return nil, errors.New("云盘模块没有启用")
+	}
+	return drive, nil
 }
 
 func validAction(action string) bool {
@@ -247,7 +302,7 @@ func (r Runner) readFile(ctx context.Context, filePath string, limit int64) ([]b
 		return nil, 0, err
 	}
 	defer s.Close(nil)
-	first, err := s.Recv(ctx)
+	first, err := r.recv(ctx, s)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -260,7 +315,7 @@ func (r Runner) readFile(ctx context.Context, filePath string, limit int64) ([]b
 	}
 	data := make([]byte, 0, min(header.Size, limit))
 	for int64(len(data)) < limit {
-		chunk, err := s.Recv(ctx)
+		chunk, err := r.recv(ctx, s)
 		if errors.Is(err, io.EOF) {
 			return data, header.Size, nil
 		}
@@ -293,7 +348,7 @@ func (r Runner) write(ctx context.Context, filePath string, data []byte, private
 		}
 		data = data[n:]
 	}
-	ack, err := s.Recv(ctx)
+	ack, err := r.recv(ctx, s)
 	if err != nil {
 		return err
 	}

@@ -390,7 +390,7 @@ func (m *Module) runHostAction(ctx context.Context, hostID, name string, input j
 	var args map[string]any
 	_ = json.Unmarshal(input, &args)
 	detail := map[string]any{"tool": name, "durationMs": time.Since(start).Milliseconds()}
-	for _, key := range []string{"command", "path", "name", "id", "action"} {
+	for _, key := range []string{"command", "path", "name", "id", "action", "hostPath", "driveFolder", "drivePath"} {
 		if value, ok := args[key].(string); ok {
 			detail[key] = value
 		}
@@ -464,25 +464,38 @@ func (m *Module) AnswerAssistantDecision(ctx context.Context, actionID int64, ap
 	}
 	result := any("用户拒绝了")
 	next := "rejected"
-	var own *generation
+	release := func() {}
 	if approve {
-		if hostAction {
+		// A tool that can take long counts as running, so it can be stopped (B272).
+		if hostAction || longActions[name] {
 			var cancel context.CancelFunc
 			workCtx, cancel = context.WithCancel(workCtx)
-			own = &generation{cancel: cancel}
+			own := &generation{cancel: cancel}
 			m.mu.Lock()
 			m.running[conversationID] = own
 			m.mu.Unlock()
-			result, err = m.runHostAction(workCtx, hostID.String, strings.ReplaceAll(name, ".", "__"), json.RawMessage(input))
-			if workCtx.Err() != nil {
-				return nil
+			release = func() {
+				m.mu.Lock()
+				if m.running[conversationID] == own {
+					delete(m.running, conversationID)
+				}
+				m.mu.Unlock()
+				own.cancel()
 			}
+			defer release()
+			m.d.Bus.Publish("ai.message_started", map[string]any{"conversationId": conversationID})
+		}
+		if hostAction {
+			result, err = m.runHostAction(workCtx, hostID.String, strings.ReplaceAll(name, ".", "__"), json.RawMessage(input))
 		} else {
 			perm := permManual
 			if row, err := m.q.GetConversation(workCtx, conversationID); err == nil {
 				perm = panelPermission(row)
 			}
 			result, err = m.runAction(withPanel(workCtx, conversationID, perm), a, json.RawMessage(input))
+		}
+		if workCtx.Err() != nil {
+			return nil // stopped; StopAiReply records it
 		}
 		next = "done"
 		if err != nil {
@@ -495,14 +508,7 @@ func (m *Module) AnswerAssistantDecision(ctx context.Context, actionID int64, ap
 	if e != nil {
 		return e
 	}
-	if own != nil {
-		m.mu.Lock()
-		if m.running[conversationID] == own {
-			delete(m.running, conversationID)
-		}
-		m.mu.Unlock()
-		own.cancel()
-	}
+	release() // before resuming, which needs the conversation to be idle
 	m.d.Bus.Publish("ai.message_saved", map[string]any{"conversationId": conversationID})
 	m.d.Audit.Record(workCtx, "ai.action."+next, strconv.FormatInt(actionID, 10), map[string]any{"action": name}, err)
 	m.d.Bus.Publish("ai_agent.decision", map[string]any{"id": fmt.Sprintf("action:%d", actionID)})

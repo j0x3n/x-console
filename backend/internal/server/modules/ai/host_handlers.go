@@ -71,9 +71,13 @@ func (m *Module) conversation(row db.AiConversation) api.Conversation {
 	return c
 }
 
+// twoFileSystems keeps the model from looking for the drive on the machine (B272).
+const twoFileSystems = "有两个分开的地方能放文件：当前机器的文件系统，和面板里的云盘。两边之间传文件只用 host__list_drive、host__upload_to_drive、host__download_from_drive。不要在机器上找云盘目录，也不要用命令行连接面板。缺少源路径或目标位置时先问用户，不要猜。"
+
 // hostSystem 把记忆放在固定规则和机器 id 末尾。
 func (m *Module) hostSystem(ctx context.Context, hostID string) string {
 	base := m.system(ctx) + "\n你只能通过给你的机器工具操作当前这台机器。先看再改。"
+	base += "\n" + twoFileSystems
 	base += "\n当前机器 ID：" + hostID + "。机器信息附在每条用户消息后。若机器离线，说明操作无法执行。"
 	if mem := m.Prompt(ctx); mem != "" {
 		base += "\n\n" + mem

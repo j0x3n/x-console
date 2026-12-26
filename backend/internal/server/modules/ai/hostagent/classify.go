@@ -40,7 +40,7 @@ var simpleReads = map[string]bool{
 
 func Classify(tool string, input json.RawMessage) Effect {
 	switch strings.TrimPrefix(tool, "host__") {
-	case "read_file", "list_dir", "system_info", "list_processes", "list_services", "list_containers":
+	case "read_file", "list_dir", "system_info", "list_processes", "list_services", "list_containers", "list_drive":
 		return Read
 	case "run_command":
 		var args struct {

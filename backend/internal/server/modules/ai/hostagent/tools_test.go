@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/j0x3n/x-console/backend/internal/agent/conn"
 	agentexec "github.com/j0x3n/x-console/backend/internal/agent/exec"
@@ -15,6 +16,7 @@ import (
 	"github.com/j0x3n/x-console/backend/internal/server/modules/ai/hostagent"
 	"github.com/j0x3n/x-console/backend/internal/server/testutil"
 	"github.com/j0x3n/x-console/backend/pkg/protocol"
+	"github.com/j0x3n/x-console/backend/pkg/rpc"
 )
 
 func TestToolsUseCurrentAgentAndCapabilities(t *testing.T) {
@@ -39,7 +41,7 @@ func TestToolsUseCurrentAgentAndCapabilities(t *testing.T) {
 		})
 	})
 	runner := hostagent.Runner{Deps: env.App.Deps, HostID: hostID}
-	if len(hostagent.Tools()) != 10 {
+	if len(hostagent.Tools()) != 13 {
 		t.Fatalf("tool count: %d", len(hostagent.Tools()))
 	}
 	value, err := runner.Run(context.Background(), "host__run_command", json.RawMessage(`{"command":"df -h","timeout":900}`))
@@ -189,5 +191,39 @@ func TestToolSchemasHaveNoNulls(t *testing.T) {
 		if strings.Contains(string(tool.Parameters), "null") {
 			t.Fatalf("%s: null in schema: %s", tool.Name, tool.Parameters)
 		}
+	}
+}
+
+// B272: a machine that stops sending file data must not hold the tool, and
+// with it the whole reply, for ever.
+func TestStalledFileReadEnds(t *testing.T) {
+	env := testutil.New(t)
+	release := make(chan struct{})
+	hostID := env.Agent("server", []string{protocol.CapFiles}, func(c *conn.Client) {
+		c.HandleStream(protocol.MethodFilesRead, func(ctx context.Context, _ json.RawMessage, s *rpc.Stream) error {
+			if err := s.Send(ctx, []byte(`{"name":"a.log","size":100}`)); err != nil {
+				return err
+			}
+			select {
+			case <-ctx.Done():
+			case <-release:
+			}
+			return nil
+		})
+	})
+	t.Cleanup(func() { close(release) })
+	runner := hostagent.Runner{Deps: env.App.Deps, HostID: hostID, Idle: 200 * time.Millisecond}
+	done := make(chan error, 1)
+	go func() {
+		_, err := runner.Run(context.Background(), "host__read_file", json.RawMessage(`{"path":"/a.log"}`))
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("expected a timeout")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("read_file is still waiting for data")
 	}
 }

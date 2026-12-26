@@ -271,6 +271,24 @@ export const HOST_TOOLS: Tool[] = [
     title: "Container action",
     effect: "write",
   },
+  {
+    name: "host__list_drive",
+    action: "host.list_drive",
+    title: "List drive folder",
+    effect: "read",
+  },
+  {
+    name: "host__upload_to_drive",
+    action: "host.upload_to_drive",
+    title: "Save to drive",
+    effect: "write",
+  },
+  {
+    name: "host__download_from_drive",
+    action: "host.download_from_drive",
+    title: "Copy from drive",
+    effect: "write",
+  },
 ];
 
 /** AI 记下或改了一条记忆时，回复里显示“已记住：……”（B61）。 */

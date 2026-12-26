@@ -27,6 +27,11 @@ const (
 	permAll    = "all"
 )
 
+// longActions count as a running reply while they execute after approval.
+var longActions = map[string]bool{
+	"agents.operate_host": true, "drive.transfer_from_host": true, "drive.transfer_to_host": true,
+}
+
 // panelHostActions are the machine actions the panel AI no longer gets
 // directly; it asks a bound agent with agents.operate_host instead.
 var panelHostActions = map[string]bool{
@@ -327,6 +332,8 @@ func (m *Module) operateHost(ctx context.Context, raw json.RawMessage) (any, err
 		}
 	}
 	worker, cancel := context.WithCancel(work)
+	// Stopping the panel reply stops the machine run with it (B272).
+	defer context.AfterFunc(ctx, cancel)()
 	m.mu.Lock()
 	m.running[row.ID] = &generation{cancel: cancel}
 	m.mu.Unlock()

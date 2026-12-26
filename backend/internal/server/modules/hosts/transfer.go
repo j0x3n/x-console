@@ -10,13 +10,14 @@ import (
 	"strconv"
 
 	"github.com/j0x3n/x-console/backend/internal/server/auth"
+	"github.com/j0x3n/x-console/backend/internal/server/contracts"
 	"github.com/j0x3n/x-console/backend/internal/server/httpx"
 	"github.com/j0x3n/x-console/backend/internal/server/modules/hosts/api"
 	"github.com/j0x3n/x-console/backend/pkg/protocol"
 )
 
 // MaxUpload is the largest file accepted by PUT /hosts/{id}/files/content.
-const MaxUpload = 1 << 30
+const MaxUpload = contracts.MaxHostFile
 
 // DownloadFile is GET /hosts/{hostId}/files/content. The agent streams the
 // file in 64 KB chunks after a JSON header.

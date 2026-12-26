@@ -36,3 +36,9 @@ func (m *Module) SetDownloadTimingForTest(idle, wait time.Duration) {
 
 // PublicAddrForTest exposes the address rules.
 func PublicAddrForTest(a netip.Addr) bool { return publicAddr(a) }
+
+// SetTransferTimingForTest shortens the stall limit and the total limit of a
+// transfer between a machine and the drive.
+func (m *Module) SetTransferTimingForTest(idle, total time.Duration) {
+	m.transferIdle, m.transferTotal = idle, total
+}

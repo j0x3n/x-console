@@ -240,6 +240,9 @@ registerZh({
   "Read file": "读文件",
   "Write file": "写文件",
   "List folder": "列目录",
+  "List drive folder": "列云盘文件夹",
+  "Save to drive": "存到云盘",
+  "Copy from drive": "从云盘取文件",
   "Tell the Agent what to do on this machine":
     "告诉 Agent 要在这台机器上做什么",
   // B211：联网搜索

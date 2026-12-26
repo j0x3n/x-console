@@ -55,3 +55,62 @@ type DriveFiles interface {
 	// expectSHA256, so a write based on a stale read cannot overwrite a newer upload.
 	ReplaceContent(ctx context.Context, id int64, path, expectSHA256 string) (DriveFile, error)
 }
+
+// ---- B272: files between a machine and the drive ----
+
+// DriveTransfersKey is where the drive module registers DriveTransfers.
+const DriveTransfersKey = "drive.transfers"
+
+// MaxHostFile is the largest file moved between the panel and a machine.
+const MaxHostFile = 1 << 30
+
+// DriveEntry is one item of a drive folder.
+type DriveEntry struct {
+	ID        int64     `json:"id"`
+	Name      string    `json:"name"`
+	IsDir     bool      `json:"isDir"`
+	Size      int64     `json:"size"`
+	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// DriveListing is the content of one drive folder.
+type DriveListing struct {
+	Path      string       `json:"path"`
+	Entries   []DriveEntry `json:"entries"`
+	Truncated bool         `json:"truncated,omitempty"`
+}
+
+// HostUpload stores a file of a machine in the drive.
+type HostUpload struct {
+	HostID     string
+	HostPath   string
+	Folder     string // "/照片"; "/" is the root. Missing folders are created.
+	Name       string // empty keeps the file's name
+	OnConflict string // "fail" (default) or "rename"
+}
+
+// HostDownload writes a drive file to a machine. Set ID or DrivePath.
+type HostDownload struct {
+	ID        int64
+	DrivePath string
+	HostID    string
+	HostPath  string // a path ending in a separator keeps the file's name
+	Overwrite bool   // replace a file that is already at HostPath
+}
+
+// HostTransfer is a finished transfer.
+type HostTransfer struct {
+	ID        int64  `json:"driveId"`
+	DrivePath string `json:"drivePath"`
+	HostPath  string `json:"hostPath"`
+	Size      int64  `json:"size"`
+}
+
+// DriveTransfers streams files between machines and the drive. The content is
+// never held in memory as a whole. Hidden and trashed items are never visible
+// through it. Errors are written for the user.
+type DriveTransfers interface {
+	ListFolder(ctx context.Context, path string) (DriveListing, error)
+	FromHost(ctx context.Context, in HostUpload) (HostTransfer, error)
+	ToHost(ctx context.Context, in HostDownload) (HostTransfer, error)
+}
