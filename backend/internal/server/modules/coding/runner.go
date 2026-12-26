@@ -32,6 +32,7 @@ type taskRun struct {
 	seq      int64
 	canceled atomic.Bool
 	once     sync.Once
+	cleanup  func() // removes the pictures copied for this run (B270)
 }
 
 // running reports how many tasks have an open stream.
@@ -107,12 +108,15 @@ func (m *Module) start(ctx context.Context, id int64) {
 		}
 		params.PreferRemote = true
 	}
+	var cleanup func()
+	params.Prompt, cleanup = m.placeImages(ctx, r, r.Prompt)
 	st, err := m.d.Agents.Open(ctx, r.AgentID, protocol.MethodCodingRun, params)
 	if err != nil {
+		cleanup()
 		m.finish(ctx, id, statusFailed, nil, "无法在代理上启动任务："+err.Error(), nil)
 		return
 	}
-	run := &taskRun{id: id, stream: st, executor: r.Executor, started: m.now()}
+	run := &taskRun{id: id, stream: st, executor: r.Executor, started: m.now(), cleanup: cleanup}
 	m.mu.Lock()
 	m.runs[id] = run
 	m.mu.Unlock()
@@ -147,6 +151,7 @@ func (m *Module) linkIssueOnStart(ctx context.Context, r taskRow) {
 // in batches, then records how the task ended.
 func (m *Module) consume(ctx context.Context, run *taskRun, r taskRow) {
 	defer m.wg.Done()
+	defer run.cleanup()
 	events := make(chan protocol.CodingEvent, 256)
 	recvErr := make(chan error, 1)
 	go func() {

@@ -7,16 +7,7 @@ import {
   type KeyboardEvent,
 } from "react";
 import { Link, useLocation } from "react-router";
-import {
-  ArrowUp,
-  FileText,
-  Loader2,
-  Paperclip,
-  ShieldAlert,
-  ShieldCheck,
-  Square,
-  X,
-} from "lucide-react";
+import { ArrowUp, ShieldAlert, ShieldCheck, Square } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { errorMessage } from "../../../api/client";
 import { ErrorState, Loading } from "../../../components/ui/States";
@@ -25,15 +16,12 @@ import { useT } from "../../../contexts/LanguageContext";
 import { toast } from "../../../hooks/useToast";
 import {
   aiKeys,
-  attachmentUrl,
-  uploadAttachment,
   useConversation,
   useModelSettings,
   useSendMessage,
   useSetPermission,
   useStopReply,
   useTools,
-  type AiAttachment,
   type ChatSettings,
   type HostAgentPermission,
   type PageContext,
@@ -41,6 +29,7 @@ import {
 import { buildTimeline, HOST_PERMISSIONS, HOST_TOOLS } from "../logic";
 import { useAssistant } from "../store";
 import AiMark from "./AiMark";
+import { AttachButton, AttachmentChips, useAttachments } from "./attachments";
 import ChatControls from "./ChatControls";
 import Picker from "./Picker";
 import Timeline from "./Timeline";
@@ -100,9 +89,7 @@ export default function ConversationView({
 
   // B249：写了一半的话关掉面板再打开还在
   const [text, setText] = useDraft(`ai.chat.${conversationId ?? "new"}`);
-  const [attachments, setAttachments] = useState<AiAttachment[]>([]);
-  const [uploading, setUploading] = useState(0);
-  const fileRef = useRef<HTMLInputElement>(null);
+  const attachments = useAttachments();
   const bodyRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -139,24 +126,15 @@ export default function ConversationView({
     inputRef.current?.focus();
   }, [conversationId]);
 
-  // B39：图片和文本文件先上传，发消息时带上 id。
-  const addFiles = (files: File[]) => {
-    const room = 10 - attachments.length - uploading;
-    if (files.length > room)
-      toast({ message: t("Up to 10 attachments per message"), tone: "error" });
-    for (const file of files.slice(0, Math.max(room, 0))) {
-      setUploading((n) => n + 1);
-      uploadAttachment(file)
-        .then((a) => setAttachments((list) => [...list, a]))
-        .catch((err) => toast({ message: errorMessage(err), tone: "error" }))
-        .finally(() => setUploading((n) => n - 1));
-    }
-  };
-
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
     const value = text.trim();
-    if ((!value && !attachments.length) || running || uploading) return;
+    if (
+      (!value && !attachments.items.length) ||
+      running ||
+      attachments.uploading
+    )
+      return;
     send.mutate(
       host
         ? { conversationId, text: value }
@@ -164,7 +142,7 @@ export default function ConversationView({
             conversationId,
             text: value || t("Please look at the attachments."),
             context: pageContext(location.pathname),
-            attachmentIds: attachments.map((a) => a.id),
+            attachmentIds: attachments.items.map((a) => a.id),
             // 默认值还没读到时不带权限，免得把兜底值记成默认权限。
             settings: conversationId
               ? undefined
@@ -173,7 +151,7 @@ export default function ConversationView({
       {
         onSuccess: (id) => {
           setText("");
-          setAttachments([]);
+          attachments.clear();
           setDraft(null);
           if (id !== conversationId) setConversation(id);
           qc.invalidateQueries({ queryKey: aiKeys.sessions });
@@ -259,36 +237,7 @@ export default function ConversationView({
       </div>
 
       <form className="ai-input" onSubmit={submit}>
-        {(attachments.length > 0 || uploading > 0) && (
-          <div className="ai-pending-attachments">
-            {attachments.map((a) => (
-              <span key={a.id} className="ai-attach-chip" title={a.name}>
-                {a.kind === "image" ? (
-                  <img src={attachmentUrl(a.id)} alt="" />
-                ) : (
-                  <FileText size={13} />
-                )}
-                <span>{a.name}</span>
-                <button
-                  type="button"
-                  className="ai-attach-remove"
-                  aria-label={`${t("Remove attachment")} ${a.name}`}
-                  onClick={() =>
-                    setAttachments((list) => list.filter((x) => x.id !== a.id))
-                  }
-                >
-                  <X size={12} />
-                </button>
-              </span>
-            ))}
-            {uploading > 0 && (
-              <span className="ai-attach-chip" role="status">
-                <Loader2 size={13} className="ai-spin" />
-                <span>{t("Uploading…")}</span>
-              </span>
-            )}
-          </div>
-        )}
+        <AttachmentChips attachments={attachments} />
         <textarea
           ref={inputRef}
           rows={1}
@@ -301,40 +250,10 @@ export default function ConversationView({
           aria-label={t("Message")}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKeyDown}
-          onPaste={(e) => {
-            if (host) return;
-            const files = Array.from(e.clipboardData.files);
-            if (files.length) {
-              e.preventDefault();
-              addFiles(files);
-            }
-          }}
+          onPaste={host ? undefined : attachments.onPaste}
         />
         <div className="ai-composer-bar">
-          {!host && (
-            <>
-              <input
-                ref={fileRef}
-                type="file"
-                multiple
-                hidden
-                accept="image/png,image/jpeg,image/webp,image/gif,text/*,.md,.json,.yaml,.yml,.toml,.csv,.log,.go,.ts,.tsx,.js,.jsx,.py,.sh,.sql,.java,.rs,.c,.h,.cpp,.css,.html,.xml,.ini,.conf"
-                onChange={(e) => {
-                  addFiles(Array.from(e.target.files ?? []));
-                  e.target.value = "";
-                }}
-              />
-              <button
-                type="button"
-                className="ai-attach-btn"
-                title={t("Attach images or text files")}
-                aria-label={t("Attach images or text files")}
-                onClick={() => fileRef.current?.click()}
-              >
-                <Paperclip size={15} />
-              </button>
-            </>
-          )}
+          {!host && <AttachButton attachments={attachments} />}
           <div className="ai-chips">
             {host ? (
               <Picker
@@ -381,7 +300,10 @@ export default function ConversationView({
               className="ai-send"
               title={t("Send")}
               aria-label={t("Send")}
-              disabled={(!text.trim() && !attachments.length) || uploading > 0}
+              disabled={
+                (!text.trim() && !attachments.items.length) ||
+                attachments.uploading > 0
+              }
             >
               <ArrowUp size={16} />
             </button>

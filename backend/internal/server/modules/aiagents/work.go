@@ -220,6 +220,7 @@ func (m *Module) startBuiltin(ctx context.Context, a contracts.AIAgent, brief co
 		}
 	}
 	prompt := fmt.Sprintf("卡片 %s：%s\n\n%s\n\n%s%s", brief.Key, brief.Title, brief.Description, briefText(brief), note)
+	prompt, images := m.cardImages(ctx, brief, note, prompt)
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()
@@ -232,7 +233,7 @@ func (m *Module) startBuiltin(ctx context.Context, a contracts.AIAgent, brief co
 			m.publishAgent(base, a.ID)
 		}()
 		observer := &runObserver{m: m, id: runID}
-		text, err := runner.RunTools(runCtx, contracts.ToolRun{Model: row.Model, System: system, Prompt: prompt,
+		text, err := runner.RunTools(runCtx, contracts.ToolRun{Model: row.Model, System: system, Prompt: prompt, Images: images,
 			Access: row.Access, Source: "ai_agent", Ref: strconv.FormatInt(a.ID, 10), Observer: observer, Decider: observer,
 			AutoApprove: a.CLIPermission == "full"})
 		if base.Err() != nil {

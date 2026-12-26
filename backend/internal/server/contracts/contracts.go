@@ -47,6 +47,10 @@ const ReminderSourcePrefix = "reminders.sources."
 type Files interface {
 	Claim(ctx context.Context, ownerKind string, ownerID int64, markdown string) error
 	DeleteOwned(ctx context.Context, ownerKind string, ownerID int64) error
+	// Images reads the images q links to, at most MaxMarkdownImages of at most
+	// MaxMarkdownImageBytes each. skipped counts linked uploads left out.
+	// External addresses are never fetched.
+	Images(ctx context.Context, q MarkdownImageQuery) (images []MarkdownImage, skipped int, err error)
 }
 
 // ExternalReminder is a read-only due item from another module.

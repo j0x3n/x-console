@@ -73,7 +73,11 @@ func (m *Module) RunTools(ctx context.Context, in contracts.ToolRun) (string, er
 	}
 	guard := &toolGuard{limit: turns}
 	system := in.System + "\n\n" + toolRules
-	history := []llm.Message{{Role: "user", Content: in.Prompt}}
+	first, err := m.firstMessage(ctx, in)
+	if err != nil {
+		return "", err
+	}
+	history := []llm.Message{first}
 	for !guard.done() {
 		res, err := m.llm.Complete(ctx, llm.Request{Purpose: "agent", CacheKey: cacheKey(ctx, "agent"), System: system, Messages: history, Tools: tools})
 		if err != nil {

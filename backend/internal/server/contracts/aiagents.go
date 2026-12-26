@@ -92,6 +92,8 @@ type IssueBrief struct {
 	Status      string
 	OpenItems   []string // unchecked checklist items
 	Comments    []string // the last 10 comments, oldest first
+	// ImageOwners are the records whose uploads this text may show (B270).
+	ImageOwners []FileOwner
 }
 
 // IssueWork is provided by M5 (B47).

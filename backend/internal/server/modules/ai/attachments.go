@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -13,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/j0x3n/x-console/backend/internal/server/contracts"
 	"github.com/j0x3n/x-console/backend/internal/server/files"
 	"github.com/j0x3n/x-console/backend/internal/server/httpx"
 	"github.com/j0x3n/x-console/backend/internal/server/modules/ai/api"
@@ -170,6 +172,27 @@ func attachmentBlocks(rows []attachmentRow) []map[string]any {
 	return out
 }
 
+// firstMessage is the opening message of a tool run with its pictures, or a
+// note about them when the model cannot see any (B270).
+func (m *Module) firstMessage(ctx context.Context, in contracts.ToolRun) (llm.Message, error) {
+	msg := llm.Message{Role: "user", Content: in.Prompt}
+	if len(in.Images) == 0 {
+		return msg, nil
+	}
+	sees, err := m.modelSeesImages(ctx)
+	if err != nil {
+		return msg, err
+	}
+	if !sees {
+		msg.Content += fmt.Sprintf("\n\n（有 %d 张图片没有发送：当前模型不支持图片。）", len(in.Images))
+		return msg, nil
+	}
+	for _, image := range in.Images {
+		msg.Images = append(msg.Images, llm.Image{MIME: image.MIME, Data: image.Data})
+	}
+	return msg, nil
+}
+
 // addAttachment puts one saved block into the message for the model.
 func (m *Module) addAttachment(ctx context.Context, msg *llm.Message, block map[string]any) {
 	id, _ := block["attachmentId"].(float64)
@@ -232,18 +255,23 @@ func (m *Module) cleanupAttachments(ctx context.Context) error {
 }
 
 // modelSeesImages is false only when the model's spec says it has no image
-// input; an unknown spec is given the benefit of the doubt.
+// input; an unknown spec is given the benefit of the doubt. It asks about the
+// model ctx runs with: the conversation's or agent's own, else the default.
 func (m *Module) modelSeesImages(ctx context.Context) (bool, error) {
-	selected, err := m.modelSettings(ctx)
-	if err != nil || selected.Agent == nil {
-		return true, err
+	ref, ok := modelOverride(ctx)
+	if !ok {
+		selected, err := m.modelSettings(ctx)
+		if err != nil || selected.Agent == nil {
+			return true, err
+		}
+		ref = *selected.Agent
 	}
-	models, err := m.listModels(ctx, &selected.Agent.ProviderId)
+	models, err := m.listModels(ctx, &ref.ProviderId)
 	if err != nil {
 		return true, err
 	}
 	for _, model := range models {
-		if model.Id == selected.Agent.Model && model.ImageInput != nil {
+		if model.Id == ref.Model && model.ImageInput != nil {
 			return *model.ImageInput, nil
 		}
 	}

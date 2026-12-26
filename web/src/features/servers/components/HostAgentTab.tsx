@@ -31,6 +31,11 @@ import {
 } from "../../assistant/api";
 import Timeline from "../../assistant/components/Timeline";
 import {
+  AttachButton,
+  AttachmentChips,
+  useAttachments,
+} from "../../assistant/components/attachments";
+import {
   buildTimeline,
   conversationTitle,
   HOST_PERMISSIONS,
@@ -99,6 +104,7 @@ function AgentView({
     setDraftModeFor(host.id, mode);
   // B249：写了一半的话切走再回来还在
   const [text, setText] = useDraft(`servers.agent.${host.id}`);
+  const attachments = useAttachments();
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -194,7 +200,12 @@ function AgentView({
   const submit = async (e?: FormEvent) => {
     e?.preventDefault();
     const value = text.trim();
-    if (!value || running) return;
+    if (
+      (!value && !attachments.items.length) ||
+      running ||
+      attachments.uploading
+    )
+      return;
     setSending(true);
     setSendError(null);
     try {
@@ -210,10 +221,16 @@ function AgentView({
       await unwrap(
         aiApi.POST("/ai/conversations/{conversationId}/messages", {
           params: { path: { conversationId: id } },
-          body: { text: value },
+          body: {
+            text: value || t("Please look at the attachments."),
+            attachmentIds: attachments.items.length
+              ? attachments.items.map((a) => a.id)
+              : undefined,
+          },
         }),
       );
       setText("");
+      attachments.clear();
       qc.invalidateQueries({ queryKey: aiKeys.conversation(id) });
     } catch (err) {
       setSendError(errorMessage(err));
@@ -233,6 +250,7 @@ function AgentView({
     setSelected(null);
     setDraftMode("confirm");
     setText("");
+    attachments.clear();
   };
 
   const current = conversations.find((c) => c.id === selected);
@@ -394,6 +412,7 @@ function AgentView({
           </label>
         </div>
         <form className="ai-composer hagent-composer" onSubmit={submit}>
+          <AttachmentChips attachments={attachments} />
           <textarea
             rows={2}
             value={text}
@@ -402,7 +421,9 @@ function AgentView({
             aria-label={t("Message")}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={onKeyDown}
+            onPaste={attachments.onPaste}
           />
+          <AttachButton attachments={attachments} disabled={noModel} />
           {running && selected ? (
             <button
               type="button"
@@ -418,7 +439,12 @@ function AgentView({
               className="ai-send"
               title={t("Send")}
               aria-label={t("Send")}
-              disabled={!text.trim() || noModel || sending}
+              disabled={
+                (!text.trim() && !attachments.items.length) ||
+                attachments.uploading > 0 ||
+                noModel ||
+                sending
+              }
             >
               <ArrowUp size={16} />
             </button>

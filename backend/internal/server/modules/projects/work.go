@@ -28,8 +28,10 @@ func (s *workService) Brief(ctx context.Context, key string) (contracts.IssueBri
 	if err != nil {
 		return out, err
 	}
+	out.ImageOwners = []contracts.FileOwner{{Kind: "issue", ID: r.Issue.ID}}
 	for i := len(comments) - 1; i >= 0; i-- {
 		out.Comments = append(out.Comments, comments[i].Body)
+		out.ImageOwners = append(out.ImageOwners, contracts.FileOwner{Kind: "comment", ID: comments[i].ID})
 	}
 	return out, nil
 }

@@ -37,6 +37,17 @@ const api = vi.hoisted(() => {
   return { routes, calls };
 });
 
+vi.mock("../../assistant/api", async (original) => ({
+  ...(await original<typeof import("../../assistant/api")>()),
+  uploadAttachment: async (file: File) => ({
+    id: 31,
+    name: file.name,
+    kind: "image",
+    mime: file.type,
+    size: file.size,
+  }),
+}));
+
 vi.mock("../../../api/events", () => ({
   onServerEvent: () => () => {},
   invalidateOn: () => {},
@@ -240,5 +251,43 @@ describe("host Agent tab", () => {
       ).toBe(true),
     );
     expect(api.calls.some((c) => c.method === "PUT")).toBe(false);
+  });
+
+  it("sends a picture with the message", async () => {
+    api.routes.set("GET /ai/host-agent/h1/conversations", () => ({
+      status: 200,
+      body: [],
+    }));
+    api.routes.set("POST /ai/host-agent/h1/conversations", () => ({
+      status: 201,
+      body: { id: 8, title: "", hostId: "h1", createdAt: at, updatedAt: at },
+    }));
+    // 上一个用例选过的权限按机器记着。
+    api.routes.set("PUT /ai/conversations/8/permission", (body) => ({
+      status: 200,
+      body,
+    }));
+    api.routes.set("POST /ai/conversations/8/messages", () => ({
+      status: 202,
+    }));
+    const view = renderTab();
+    await screen.findByText("要我在这台机器上做什么？");
+
+    const picker = view.container.querySelector('input[type="file"]')!;
+    fireEvent.change(picker, {
+      target: {
+        files: [new File(["png"], "报错.png", { type: "image/png" })],
+      },
+    });
+    expect(await screen.findByText("报错.png")).toBeTruthy();
+    // A picture alone is enough to send.
+    fireEvent.click(screen.getByRole("button", { name: "发送" }));
+
+    await waitFor(() =>
+      expect(
+        api.calls.find((c) => c.path === "/ai/conversations/8/messages")?.body,
+      ).toEqual({ text: "请看附件。", attachmentIds: [31] }),
+    );
+    await waitFor(() => expect(screen.queryByText("报错.png")).toBeNull());
   });
 });

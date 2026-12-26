@@ -398,13 +398,16 @@ func (m *Module) resume(ctx context.Context, row taskRow, prompt string) error {
 		TimeoutSeconds: int(time.Duration(row.TimeoutMinutes) * m.timeoutUnit / time.Second),
 		Model:          row.Model, Permission: row.Permission, Continue: true, BaseCommit: row.BaseCommit,
 	}
+	var cleanup func()
+	params.Prompt, cleanup = m.placeImages(ctx, row, prompt)
 	st, err := m.d.Agents.Open(ctx, row.AgentID, protocol.MethodCodingRun, params)
 	if err != nil {
+		cleanup()
 		m.finish(ctx, row.ID, statusFailed, nil, "无法在代理上继续任务："+err.Error(), nil)
 		return nil
 	}
 	seq, _ := m.q.LastSeq(ctx, row.ID)
-	run := &taskRun{id: row.ID, stream: st, executor: row.Executor, started: m.now(), seq: seq}
+	run := &taskRun{id: row.ID, stream: st, executor: row.Executor, started: m.now(), seq: seq, cleanup: cleanup}
 	m.mu.Lock()
 	m.runs[row.ID] = run
 	m.mu.Unlock()

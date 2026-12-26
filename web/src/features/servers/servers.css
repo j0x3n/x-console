@@ -923,7 +923,12 @@ button.servers-file:hover {
   font-size: var(--fs-12-5);
 }
 .hagent-composer {
+  flex-wrap: wrap;
   margin-top: 8px;
+}
+/* 待发送的附件单独占一行，在输入框上面。 */
+.hagent-composer .ai-pending-attachments {
+  flex-basis: 100%;
 }
 
 @media (max-width: 760px) {

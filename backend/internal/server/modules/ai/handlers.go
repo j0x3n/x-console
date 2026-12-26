@@ -167,7 +167,7 @@ func (m *Module) SendAiMessage(w http.ResponseWriter, r *http.Request, id api.Co
 			if a.kind != "image" {
 				continue
 			}
-			sees, err := m.modelSeesImages(ctx)
+			sees, err := m.modelSeesImages(convContext(ctx, row))
 			if m.fail(w, r, err) {
 				return
 			}
