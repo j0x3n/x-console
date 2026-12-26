@@ -2,25 +2,36 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 import Dialog from "../../components/ui/Dialog";
 import MarkdownEditor from "../../components/markdown/MarkdownEditor";
+import { ErrorState, Loading } from "../../components/ui/States";
 import { useAgents as useMachines } from "../../api/core";
 import { ApiError, errorMessage } from "../../api/client";
 import { useT } from "../../contexts/LanguageContext";
 import { toast } from "../../hooks/useToast";
 import { useRepos } from "../coding/api";
-import { useAiAgents, useAssignAgent } from "./api";
+import { useAiAgents, useAssignAgent, type AiAgent } from "./api";
 import AgentAvatar from "./AgentAvatar";
 import { kindLabel } from "./logic";
 import "./i18n";
 import "./aiagents.css";
 
+/** Agent 现在不能接任务的原因，能接时返回 undefined。 */
+export function unavailableReason(a: Pick<AiAgent, "enabled" | "overBudget">) {
+  if (!a.enabled) return "Disabled";
+  if (a.overBudget) return "Over budget";
+  return undefined;
+}
+
 /** 卡片页的“分配给 Agent”（B47）。 */
 export default function AssignDialog({
   issueKey,
+  agentId: initialAgentId,
   boardRepo,
   onBindRepo,
   onClose,
 }: {
   issueKey: string;
+  /** 打开时选中的 Agent */
+  agentId?: number;
   /** B86：卡片所在看板绑定的仓库，CLI 类型默认用它 */
   boardRepo?: { fullName: string };
   /** 看板没绑定仓库时，“去绑定”打开绑定弹窗 */
@@ -33,9 +44,13 @@ export default function AssignDialog({
   const repos = useRepos();
   const machines = useMachines();
   const assign = useAssignAgent();
-  const usable = (agents.data ?? []).filter((a) => a.enabled && !a.overBudget);
-  const [agentId, setAgentId] = useState<number | undefined>();
-  const agent = usable.find((a) => a.id === agentId) ?? usable[0];
+  const usable = (agents.data ?? []).filter((a) => !unavailableReason(a));
+  const [agentId, setAgentId] = useState(initialAgentId);
+  // 指定的 Agent 不能接任务时不自动换人，让用户自己选
+  const agent =
+    agentId === undefined ? usable[0] : usable.find((a) => a.id === agentId);
+  const requested = agents.data?.find((a) => a.id === agentId);
+  const reason = requested && unavailableReason(requested);
   const cli = agent && agent.kind !== "builtin";
   const allowed = (repos.data ?? []).filter((r) =>
     agent?.repoIds.includes(r.id),
@@ -59,13 +74,24 @@ export default function AssignDialog({
 
   return (
     <Dialog open onClose={onClose} title={t("Assign to an agent")} wide>
-      {usable.length === 0 ? (
+      {agents.data && agentId !== undefined && !agent && (
+        <p className="aiagent-assign-hint">
+          {requested && reason && `${requested.name}：${t(reason)}。`}
+          {t("Choose another agent.")}
+        </p>
+      )}
+      {agents.isPending ? (
+        <Loading />
+      ) : agents.isError ? (
+        <ErrorState error={agents.error} onRetry={() => agents.refetch()} />
+      ) : usable.length === 0 ? (
         <p className="xc-muted">
           {t("No agent can take work now.")}{" "}
           <Link to="/coding?new=1">{t("New agent")}</Link>
         </p>
       ) : (
         <form
+          className="aiagent-assign"
           onSubmit={async (e) => {
             e.preventDefault();
             if (!agent) return;

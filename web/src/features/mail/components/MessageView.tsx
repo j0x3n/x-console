@@ -34,7 +34,7 @@ import {
   stripTrackingPixels,
   textToHtml,
 } from "../logic";
-import { triageLabel } from "../triage";
+import { isImportantNotice, triageLabel } from "../triage";
 
 /** 阅读区：发件人、收件人、附件，正文放在沙盒 iframe 里（B53）。 */
 export default function MessageView({
@@ -82,6 +82,9 @@ export default function MessageView({
             <span className={`xc-badge ${triageLabel(m.triage).tone}`}>
               {t(triageLabel(m.triage).label)}
             </span>
+          )}
+          {m.triage && isImportantNotice(m.triage) && (
+            <span className="xc-badge warn">{t("Mail important")}</span>
           )}
         </div>
         <button

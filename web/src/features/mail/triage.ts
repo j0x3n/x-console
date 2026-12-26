@@ -18,6 +18,11 @@ export function triageLabel(t: MailTriage): { label: string; tone: string } {
   return CATEGORY_LABELS[t.category];
 }
 
+/** “重要”标签只给通知类里需要马上知道的邮件。 */
+export function isImportantNotice(t: MailTriage) {
+  return t.category === "notice" && t.important;
+}
+
 export const CATEGORY_FILTERS: Array<{
   value: MailCategory | "all";
   label: string;

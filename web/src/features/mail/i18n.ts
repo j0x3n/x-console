@@ -18,6 +18,7 @@ registerZh({
     "AI 认为不重要的通知不推送，比如收据和应用更新。",
   "Mail needs action": "要处理",
   "Mail notice": "通知",
+  "Mail important": "重要",
   "Mail promo": "营销",
   "Mail needs decision": "待决定",
   "Mail verification code": "验证码",

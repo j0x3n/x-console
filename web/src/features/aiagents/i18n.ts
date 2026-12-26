@@ -167,6 +167,7 @@ registerZh({
   "New coding task by hand": "手动建编码任务",
   "The agent started": "Agent 开始干活了",
   "Remove from the card": "从卡片上去掉",
+  "Choose another agent.": "请选择其他 Agent。",
   "Add from a Git connection": "从 Git 连接添加",
   "Find repositories on a machine": "在机器上找仓库",
   "No Git connections yet.": "还没有 Git 连接。",

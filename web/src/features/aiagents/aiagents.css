@@ -235,11 +235,34 @@
 }
 .aiagent-assign-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 6px;
+  grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr));
+  gap: 8px;
 }
 .aiagent-assign-list .elevation-mode {
   align-items: center;
+  min-width: 0;
+  padding: 10px 12px;
+}
+.aiagent-assign-list .elevation-mode > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* 分配弹窗里选项多，间距比默认表单松一档 */
+.aiagent-assign {
+  margin-top: 12px;
+}
+.aiagent-assign .xc-field {
+  margin-bottom: 16px;
+}
+.aiagent-assign .xc-check {
+  margin: 0 0 16px;
+}
+.aiagent-assign .aiagent-form-row {
+  gap: 0 16px;
+}
+.aiagent-assign .xc-dialog-actions {
+  gap: 12px;
+  margin-top: 20px;
 }
 @media (max-width: 900px) {
   .aiagent-detail {
@@ -350,7 +373,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
-  margin-bottom: 12px;
+  margin: 8px 0 16px;
   padding: 10px 12px;
   border-radius: 8px;
   background: var(--xc-warn-soft);

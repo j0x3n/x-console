@@ -45,6 +45,7 @@ import {
   CATEGORY_FILTERS,
   CATEGORY_LABELS,
   categoryFromParam,
+  isImportantNotice,
   triageLabel,
 } from "./triage";
 import { useKeepScroll } from "../../hooks/useKeepScroll";
@@ -472,6 +473,11 @@ function MessageRow({
           <small>{mailTime(m.date, now)}</small>
         </span>
         <span className="mail-row-subject">
+          {m.triage && isImportantNotice(m.triage) && (
+            <span className="xc-badge warn mail-row-tag">
+              {t("Mail important")}
+            </span>
+          )}
           {m.triage && (m.triage.category === "action" || m.triage.code) && (
             <span
               className={`xc-badge ${triageLabel(m.triage).tone} mail-row-tag`}

@@ -1490,13 +1490,20 @@
 /* 卡片详情右栏的操作（B55）：主按钮占满，后面是专注和“…” */
 .projects-side-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
+/* 主按钮单独一行。右栏很窄，和图标按钮排一行放不下 */
 .projects-side-primary {
-  flex: 1;
+  flex: 0 0 100%;
   justify-content: center;
-  min-width: 0;
+}
+.projects-side-actions .xc-more {
+  margin-left: auto;
+}
+.projects-side-actions .xc-more-button {
+  height: 30px;
 }
 .projects-activity {
   margin-top: 24px;
@@ -1730,6 +1737,36 @@
 .projects-cardmenu-more {
   flex: none;
   color: var(--xc-faint);
+}
+.projects-cardmenu-row {
+  display: flex;
+  gap: 4px;
+}
+.projects-cardmenu-row > button:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.projects-cardmenu-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.projects-cardmenu-row small {
+  flex: none;
+  color: var(--xc-muted);
+}
+.projects-cardmenu .projects-cardmenu-remove {
+  flex: none;
+  justify-content: center;
+  width: 32px;
+  padding: 0;
+}
+.projects-cardmenu button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.projects-cardmenu button:disabled:hover {
+  background: none;
 }
 .projects-cardmenu-sep {
   height: 1px;

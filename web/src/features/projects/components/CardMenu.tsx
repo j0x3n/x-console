@@ -9,7 +9,6 @@ import { createPortal } from "react-dom";
 import {
   Archive,
   ArrowRightLeft,
-  Bot,
   CalendarClock,
   Check,
   ChevronLeft,
@@ -18,12 +17,16 @@ import {
   ExternalLink,
   Link2,
   Palette,
+  Plus,
   Tag,
   UserRound,
+  X,
 } from "lucide-react";
+import { useNavigate } from "react-router";
 import { useT } from "../../../contexts/LanguageContext";
 import { toast } from "../../../hooks/useToast";
 import { useAiAgents } from "../../aiagents/api";
+import { unavailableReason } from "../../aiagents/AssignDialog";
 import AgentAvatar from "../../aiagents/AgentAvatar";
 import {
   useCardActions,
@@ -60,7 +63,7 @@ export default function CardMenu({
   onClose,
   onOpen,
   onMoveToList,
-  onStartAgent,
+  onAssignAgent,
   initialPanel = "main",
 }: {
   issue: Issue;
@@ -70,8 +73,8 @@ export default function CardMenu({
   onClose: () => void;
   onOpen: () => void;
   onMoveToList: (listId: number) => void;
-  /** 让 Agent 开始做：打开分配弹窗 */
-  onStartAgent: () => void;
+  /** 打开分配弹窗并选中这个 Agent */
+  onAssignAgent: (agentId: number) => void;
   initialPanel?: CardMenuPanel;
 }) {
   const t = useT();
@@ -80,6 +83,7 @@ export default function CardMenu({
   const ref = useRef<HTMLDivElement>(null);
   const labels = useLabels(issue.projectId);
   const agents = useAiAgents();
+  const navigate = useNavigate();
   const cards = useCardActions();
   const update = useUpdateIssue();
   const [customDue, setCustomDue] = useState("");
@@ -124,25 +128,51 @@ export default function CardMenu({
         >
           {t("Me")}
         </Item>
-        {(agents.data ?? []).map((a) => (
-          <Item
-            key={a.id}
-            icon={<AgentAvatar agent={a} size={16} />}
-            checked={hasMember(issue, "agent", String(a.id))}
-            onClick={() =>
-              cards.members.mutate({
-                key: issue.key,
-                members: toggleMember(issue, "agent", String(a.id)),
-              })
-            }
-          >
-            {a.name}
-          </Item>
-        ))}
-        <div className="projects-cardmenu-sep" />
-        <Item icon={<Bot size={14} />} onClick={done(onStartAgent)}>
-          {t("Let an agent work on it…")}
-        </Item>
+        {(agents.data ?? []).map((a) => {
+          const member = hasMember(issue, "agent", String(a.id));
+          const reason = unavailableReason(a);
+          return (
+            <div key={a.id} className="projects-cardmenu-row" role="none">
+              <Item
+                icon={<AgentAvatar agent={a} size={16} />}
+                marked={member}
+                disabled={!!reason}
+                onClick={done(() => onAssignAgent(a.id))}
+              >
+                <span className="projects-cardmenu-name">{a.name}</span>
+                {reason && <small>{t(reason)}</small>}
+              </Item>
+              {member && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="projects-cardmenu-remove"
+                  aria-label={`${t("Remove from the card")}：${a.name}`}
+                  title={t("Remove from the card")}
+                  onClick={() =>
+                    cards.members.mutate({
+                      key: issue.key,
+                      members: toggleMember(issue, "agent", String(a.id)),
+                    })
+                  }
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+          );
+        })}
+        {agents.data?.every((a) => unavailableReason(a)) && (
+          <>
+            <div className="projects-cardmenu-sep" />
+            <Item
+              icon={<Plus size={14} />}
+              onClick={done(() => navigate("/coding?new=1"))}
+            >
+              {t("New agent")}
+            </Item>
+          </>
+        )}
       </>
     );
   else if (panel === "labels")
@@ -407,12 +437,18 @@ const PANEL_TITLES: Record<Exclude<CardMenuPanel, "main">, string> = {
 function Item({
   icon,
   checked,
+  marked = checked,
+  disabled,
   more,
   onClick,
   children,
 }: {
   icon?: ReactNode;
+  /** 可勾选的项，点了切换 */
   checked?: boolean;
+  /** 只显示勾，点了不是切换 */
+  marked?: boolean;
+  disabled?: boolean;
   more?: boolean;
   onClick: () => void;
   children: ReactNode;
@@ -422,11 +458,12 @@ function Item({
       type="button"
       role={checked === undefined ? "menuitem" : "menuitemcheckbox"}
       aria-checked={checked}
+      disabled={disabled}
       onClick={onClick}
     >
       {icon}
       <span className="projects-cardmenu-label">{children}</span>
-      {checked && <Check size={14} className="projects-cardmenu-check" />}
+      {marked && <Check size={14} className="projects-cardmenu-check" />}
       {more && <ChevronRight size={14} className="projects-cardmenu-more" />}
     </button>
   );

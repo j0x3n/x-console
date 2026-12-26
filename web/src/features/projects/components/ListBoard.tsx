@@ -32,7 +32,7 @@ import {
 import type { Board, BoardList } from "../api";
 import IssueCard from "./IssueCard";
 import CardMenu, { type CardMenuPanel } from "./CardMenu";
-import AssignDialog from "../../aiagents/AssignDialog";
+import AssignCardDialog from "./AssignCardDialog";
 import { StatusIcon } from "./Icons";
 
 /** 列表颜色，名字对应 projects.css 里的 .list-color-* */
@@ -524,7 +524,10 @@ export default function ListBoard({
     at: { x: number; y: number };
     panel: CardMenuPanel;
   } | null>(null);
-  const [assigning, setAssigning] = useState<string | null>(null);
+  const [assigning, setAssigning] = useState<{
+    issue: Issue;
+    agentId: number;
+  } | null>(null);
 
   const reset = () => {
     setDragKey(null);
@@ -807,13 +810,15 @@ export default function ListBoard({
               ),
             )
           }
-          onStartAgent={() => setAssigning(menu.issue.key)}
+          onAssignAgent={(agentId) =>
+            setAssigning({ issue: menu.issue, agentId })
+          }
         />
       )}
       {assigning && (
-        <AssignDialog
-          issueKey={assigning}
-          boardRepo={board.repo}
+        <AssignCardDialog
+          issue={assigning.issue}
+          agentId={assigning.agentId}
           onClose={() => setAssigning(null)}
         />
       )}

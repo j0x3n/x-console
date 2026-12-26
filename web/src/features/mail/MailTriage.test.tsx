@@ -294,6 +294,56 @@ describe("邮件分拣（B136）", () => {
   });
 });
 
+describe("重要通知（B271）", () => {
+  const triage = (category: string, important: boolean) => ({
+    category,
+    important,
+    summary: "摘要",
+    dates: [],
+  });
+  const detail = (category: string, important: boolean) => () => ({
+    status: 200,
+    body: {
+      ...row(1, "扣款失败", triage(category, important)),
+      to: [],
+      cc: [],
+      text: "正文",
+      html: null,
+      attachments: [],
+    },
+  });
+
+  it("列表里只有重要的通知带“重要”标签", async () => {
+    api.routes.set("GET /mail/messages", () => ({
+      status: 200,
+      body: {
+        items: [
+          row(1, "扣款失败", triage("notice", true)),
+          row(2, "收据", triage("notice", false)),
+          row(3, "请确认", triage("action", true)),
+        ],
+      },
+    }));
+    renderAt("/mail");
+    const rows = await screen.findAllByRole("button", { name: /甲/ });
+    expect(within(rows[0]).getByText("重要")).toBeTruthy();
+    expect(within(rows[1]).queryByText("重要")).toBeNull();
+    expect(within(rows[2]).queryByText("重要")).toBeNull();
+  });
+
+  it.each([
+    ["notice", true, true],
+    ["notice", false, false],
+    ["action", true, false],
+  ])("阅读区：类别 %s、important %s", async (category, important, shown) => {
+    api.routes.set("GET /mail/messages/1", detail(category, important));
+    renderAt("/mail?m=1");
+    const title = (await screen.findByRole("heading", { name: "扣款失败" }))
+      .parentElement!;
+    expect(within(title).queryByText("重要") !== null).toBe(shown);
+  });
+});
+
 describe("邮件外部图片", () => {
   const withHtml = (triage?: object) => () => ({
     status: 200,

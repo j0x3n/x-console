@@ -58,10 +58,9 @@ import DueFields from "./components/DueFields";
 import Markdown from "./Markdown";
 import StartFocusButton from "../calendar/StartFocusButton";
 import MoreMenu from "../../components/ui/MoreMenu";
-import AssignDialog from "../aiagents/AssignDialog";
+import AssignCardDialog from "./components/AssignCardDialog";
 import AgentMember from "../aiagents/AgentMember";
 import AgentRunLog from "../aiagents/AgentRunLog";
-import BindRepoDialog from "./components/BindRepoDialog";
 import {
   PRIORITIES,
   PRIORITY_LABELS,
@@ -635,10 +634,6 @@ function Properties({
   const cards = useCardActions();
   const remove = useDeleteIssue();
   const [assigning, setAssigning] = useState(false);
-  const [binding, setBinding] = useState(false);
-  // B86：卡片所在看板绑定的仓库，分配给 Agent 时默认用它
-  const board =
-    boards.data?.find((b) => b.id === issue.boardId) ?? boards.data?.[0];
   const labelIds = issue.labels.map((l) => l.id);
   return (
     <div
@@ -876,22 +871,10 @@ function Properties({
             />
           </div>
           {assigning && (
-            <AssignDialog
-              issueKey={issue.key}
-              boardRepo={board?.repo}
-              onBindRepo={
-                board
-                  ? () => {
-                      setAssigning(false);
-                      setBinding(true);
-                    }
-                  : undefined
-              }
+            <AssignCardDialog
+              issue={issue}
               onClose={() => setAssigning(false)}
             />
-          )}
-          {binding && board && (
-            <BindRepoDialog board={board} onClose={() => setBinding(false)} />
           )}
         </>
       )}
@@ -902,13 +885,9 @@ function Properties({
 function IssueTools({ issue }: { issue: Issue }) {
   const t = useT();
   const navigate = useNavigate();
-  const boards = useBoards(issue.projectId);
   const cards = useCardActions();
   const remove = useDeleteIssue();
   const [assigning, setAssigning] = useState(false);
-  const [binding, setBinding] = useState(false);
-  const board =
-    boards.data?.find((b) => b.id === issue.boardId) ?? boards.data?.[0];
   return (
     <>
       <button
@@ -989,22 +968,7 @@ function IssueTools({ issue }: { issue: Issue }) {
         ]}
       />
       {assigning && (
-        <AssignDialog
-          issueKey={issue.key}
-          boardRepo={board?.repo}
-          onBindRepo={
-            board
-              ? () => {
-                  setAssigning(false);
-                  setBinding(true);
-                }
-              : undefined
-          }
-          onClose={() => setAssigning(false)}
-        />
-      )}
-      {binding && board && (
-        <BindRepoDialog board={board} onClose={() => setBinding(false)} />
+        <AssignCardDialog issue={issue} onClose={() => setAssigning(false)} />
       )}
     </>
   );
