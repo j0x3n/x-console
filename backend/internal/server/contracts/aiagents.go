@@ -109,11 +109,16 @@ type ToolRun struct {
 	System   string
 	Prompt   string
 	Access   string // read, write or write_delete: the same filter as B43 tokens
-	MaxTurns int    // 0 means 20
+	MaxTurns int    // 0 means the ai.max_tool_turns setting (B269)
 	Source   string // usage record source and ref (B42)
 	Ref      string
 	Observer ToolObserver
 	Decider  ToolDecider
+	// AutoApprove runs dangerous and deleting actions without asking the
+	// Decider (B268). Commands that destroy a machine still ask.
+	AutoApprove bool
+	// Images go with the first user message (B270).
+	Images []ChatImage
 }
 
 // ToolRunner is provided by M12 (B47): it lets a model call the actions
