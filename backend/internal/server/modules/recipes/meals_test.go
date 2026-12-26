@@ -807,6 +807,10 @@ func TestRecommendLoseWeight(t *testing.T) {
 	if r := reasons(t, got, 5); r != "" {
 		t.Fatalf("a penalty has no reason: %q", r)
 	}
+	// high fat costs like oily, once; high sodium does not count
+	fat := recipes.Recommend([]api.Recipe{cooked(rc(7, 7, "oily", "high_fat"), 1, 0), cooked(rc(8, 8, "high_sodium"), 1, 0), cooked(rc(9, 9, "high_fat"), 1, 0), cooked(rc(10, 10, "oily"), 1, 0)},
+		map[int64]string{7: "2026-10-01", 8: "2026-10-01", 9: "2026-10-01", 10: "2026-10-01"}, api.DietGoalLose, nil, today)
+	sameIDs(t, fat, 8, 10, 9, 7)
 	// without a goal the classes do not matter
 	none := recipes.Recommend([]api.Recipe{oily, light}, last, api.DietGoalNone, nil, today)
 	sameIDs(t, none, 5, 1)
@@ -1062,5 +1066,17 @@ func TestMealAIActions(t *testing.T) {
 	}
 	if strings.Contains(out, `"steps"`) {
 		t.Fatalf("recommend must be short: %s", out)
+	}
+}
+
+func TestHighFatAndSodium(t *testing.T) {
+	r := setup(t)
+	v := r.simple(t, "红烧肉", "low_fat", "high_fat", "high_sodium")
+	if len(v.Nutrition) != 2 || v.Nutrition[0] != "high_fat" || v.Nutrition[1] != "high_sodium" {
+		t.Fatalf("nutrition: %v", v.Nutrition)
+	}
+	got := r.create(t, map[string]any{"title": "a", "tips": "## 备注和要点\n少放盐"})
+	if got.Tips != "少放盐" {
+		t.Fatalf("tips: %q", got.Tips)
 	}
 }

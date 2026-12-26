@@ -30,7 +30,7 @@ const parseSchema = `{"type":"object","properties":{
 "required":["title","text","timers","ingredients"],"additionalProperties":false}},
 "tips":{"type":"string"},
 "tags":{"type":"array","items":{"type":"string"}},
-"nutrition":{"type":"array","items":{"type":"string","enum":["high_protein","veg_rich","low_fat","oily","high_carb","sugary"]}}},
+"nutrition":{"type":"array","items":{"type":"string","enum":` + nutritionEnum + `}}},
 "required":["title","summary","servings","totalMinutes","ingredients","steps","tips","tags","nutrition"],"additionalProperties":false}`
 
 const parseSystem = `你是烹饪教程整理员。把用户给的教程原文整理成结构化的菜谱，只返回符合 JSON Schema 的 JSON。
@@ -42,15 +42,13 @@ const parseSystem = `你是烹饪教程整理员。把用户给的教程原文�
 - 原文的“备注”“要点”里，如果明确说的是某一步的时间，要放进那一步的 timers。比如“小公鸡炖 20 分钟，老公鸡炖 40 分钟以上”，放到“加开水炖”这一步，seconds 是 1200，maxSeconds 是 2400。
 - timers 里每项有 label（计时的名字，比如“炖煮”）、seconds（秒）、maxSeconds（时间是范围时的上限，不是范围就写 null）。“一两分钟”这种取小的值做 seconds，大的做 maxSeconds。“半小时”是 1800 秒。“40 分钟以上”只写 seconds。鸡龄、保存期这种不是烹饪计时的时间不要写。
 - 每一步的 ingredients 是这一步用到的食材，写 ingredients 数组里的下标，从 0 开始。只写这一步明确要加的，不要重复。
+- “捞出、挑出、丢弃、倒掉、去掉、盛出”这类动作提到的食材，不算这一步要加的食材。同一步里既加入又捞出的，照样写上。
+- 针对整道菜的话，比如写在食材最后一行的“以上调料按口味增减”，放进 tips，不要写进食材的 note。
+- tips 开头不要写“备注”“要点”“小贴士”这类标题行。
 - 原文剩下的说明、要点、来源链接，放进 tips，保留 Markdown。不要丢内容。不要把已经放进步骤的内容再重复写一遍。
 - tags 给 3 到 6 个，包括口味、菜系、主料、做法，比如“辣”“鲁菜”“鸡肉”“炖”。每个不超过 20 字。
 - nutrition 是营养分类，按食材和用量估，可以多选，不要编造原文没有的食材。只能从下表选：
-  - high_protein：主料是肉、蛋、豆制品、鱼虾
-  - veg_rich：蔬菜占用量的一半以上
-  - low_fat：用油少，不油炸，不用肥肉
-  - oily：用油多、油炸、肥肉多
-  - high_carb：米、面、土豆这类主食占比大
-  - sugary：糖、蜂蜜用得多
+` + nutritionTable + `
   拿不准的不选。
 - 用原文的语言。`
 
@@ -180,7 +178,17 @@ func repair(a aiRecipe) draft {
 	}
 	// ingredients without a name go away; the indexes of the steps follow
 	remap := map[int]int{}
+	hints := []string{}
 	for i, in := range a.Ingredients {
+		// A remark about the whole dish on the last line belongs to the tips.
+		if i == len(a.Ingredients)-1 {
+			for _, field := range []*string{&in.Name, &in.Amount, &in.Note} {
+				rest, hint := splitDishHint(*field)
+				if hint != "" {
+					*field, hints = rest, append(hints, hint)
+				}
+			}
+		}
 		name := clip(in.Name, maxIngredientName)
 		if name == "" || len(d.ingredients) >= maxIngredients {
 			continue
@@ -222,7 +230,7 @@ func repair(a aiRecipe) draft {
 				continue
 			}
 			k, ok := remap[old]
-			if !ok || seen[k] {
+			if !ok || seen[k] || onlyTakenOut(text, d.ingredients[k].Name) {
 				continue
 			}
 			seen[k] = true
@@ -230,6 +238,9 @@ func repair(a aiRecipe) draft {
 		}
 		step.Ingredients = &idx
 		d.steps = append(d.steps, step)
+	}
+	if len(hints) > 0 {
+		d.tips = clip(strings.TrimSpace(d.tips+"\n\n"+strings.Join(hints, "\n")), maxTips)
 	}
 	tags := make([]string, 0, len(a.Tags))
 	for _, t := range a.Tags {
@@ -255,5 +266,5 @@ func repairNutrition(in []string) []string {
 		seen[v] = true
 		out = append(out, v)
 	}
-	return out
+	return dropLowFat(out)
 }

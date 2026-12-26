@@ -142,7 +142,9 @@ func (e RecipeCandidateStatus) Valid() bool {
 // Defines values for RecipeNutrition.
 const (
 	HighCarb    RecipeNutrition = "high_carb"
+	HighFat     RecipeNutrition = "high_fat"
 	HighProtein RecipeNutrition = "high_protein"
+	HighSodium  RecipeNutrition = "high_sodium"
 	LowFat      RecipeNutrition = "low_fat"
 	Oily        RecipeNutrition = "oily"
 	Sugary      RecipeNutrition = "sugary"
@@ -154,7 +156,11 @@ func (e RecipeNutrition) Valid() bool {
 	switch e {
 	case HighCarb:
 		return true
+	case HighFat:
+		return true
 	case HighProtein:
+		return true
+	case HighSodium:
 		return true
 	case LowFat:
 		return true
@@ -457,7 +463,7 @@ type RecipeInput struct {
 	TotalMinutes *int `json:"totalMinutes,omitempty"`
 }
 
-// RecipeNutrition high_protein 高蛋白、veg_rich 蔬菜多、low_fat 少油、oily 油重、high_carb 主食多、sugary 偏甜
+// RecipeNutrition high_protein 高蛋白、veg_rich 蔬菜多、low_fat 少油、oily 油重、high_carb 主食多、sugary 偏甜、high_sodium 高钠、high_fat 高脂。high_fat 和 low_fat 同时给时只保留 high_fat
 type RecipeNutrition string
 
 // RecipeParseInput defines model for RecipeParseInput.

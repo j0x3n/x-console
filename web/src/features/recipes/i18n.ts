@@ -157,6 +157,8 @@ registerZh({
   "Mostly staple food": "主食多",
   Sweet: "偏甜",
   Nutrition: "营养",
+  "High sodium": "高钠",
+  "High fat": "高脂",
   "estimated by AI": "AI 估算",
   "I have": "我手头有",
   "For example: chicken. Press Enter": "比如：鸡，按回车",

@@ -427,10 +427,10 @@ export interface components {
             addSeconds?: number;
         };
         /**
-         * @description high_protein 高蛋白、veg_rich 蔬菜多、low_fat 少油、oily 油重、high_carb 主食多、sugary 偏甜
+         * @description high_protein 高蛋白、veg_rich 蔬菜多、low_fat 少油、oily 油重、high_carb 主食多、sugary 偏甜、high_sodium 高钠、high_fat 高脂。high_fat 和 low_fat 同时给时只保留 high_fat
          * @enum {string}
          */
-        RecipeNutrition: "high_protein" | "veg_rich" | "low_fat" | "oily" | "high_carb" | "sugary";
+        RecipeNutrition: "high_protein" | "veg_rich" | "low_fat" | "oily" | "high_carb" | "sugary" | "high_sodium" | "high_fat";
         /**
          * @description none 不设、lose 减重、gain 增肌、steady 保持
          * @enum {string}

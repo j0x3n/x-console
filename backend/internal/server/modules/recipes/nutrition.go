@@ -21,19 +21,27 @@ const maxFillRecipes = 20
 // maxEstimateText caps the text sent to the model for one recipe, in runes.
 const maxEstimateText = 6000
 
+const nutritionEnum = `["high_protein","veg_rich","low_fat","oily","high_carb","sugary","high_sodium","high_fat"]`
+
+// nutritionTable describes the classes to the model, in all three prompts.
+const nutritionTable = `  - high_protein：主料是肉、蛋、豆制品、鱼虾
+  - veg_rich：蔬菜占用量的一半以上
+  - low_fat：用油少，不油炸，不用肥肉
+  - oily：用油多、油炸、肥肉多
+  - high_carb：米、面、土豆这类主食占比大
+  - sugary：糖、蜂蜜用得多
+  - high_sodium：盐、酱油、豆瓣酱这类咸味调料用得多，或者用腌腊制品
+  - high_fat：脂肪多，比如肥肉、五花肉、带皮禽肉、奶油、油炸
+  high_fat 和 low_fat 不能同时选。`
+
 const nutritionSchema = `{"type":"object","properties":{
-"nutrition":{"type":"array","items":{"type":"string","enum":["high_protein","veg_rich","low_fat","oily","high_carb","sugary"]}}},
+"nutrition":{"type":"array","items":{"type":"string","enum":` + nutritionEnum + `}}},
 "required":["nutrition"],"additionalProperties":false}`
 
 const nutritionSystem = `你是营养分类员。按菜谱的食材、用量和做法，估这道菜属于哪几个营养分类，只返回符合 JSON Schema 的 JSON。
 
 只能从下表选，可以多选，至少选一个最接近的：
-- high_protein：主料是肉、蛋、豆制品、鱼虾
-- veg_rich：蔬菜占用量的一半以上
-- low_fat：用油少，不油炸，不用肥肉
-- oily：用油多、油炸、肥肉多
-- high_carb：米、面、土豆这类主食占比大
-- sugary：糖、蜂蜜用得多
+` + nutritionTable + `
 
 这只是粗分类，不用算克数和热量。只按菜谱里写的内容判断，不要编造。`
 

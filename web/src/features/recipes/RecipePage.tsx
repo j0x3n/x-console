@@ -23,6 +23,7 @@ import { durationLabel } from "./durations";
 import { stepIngredients } from "./logic";
 import MealDialog from "./MealDialog";
 import { NUTRITION_LABELS, nutritionTone } from "./pick";
+import { stripTipsHeading } from "./rules";
 import "./i18n";
 import "./recipes.css";
 
@@ -52,6 +53,7 @@ function RecipeView({ recipe: r }: { recipe: Recipe }) {
   const navigate = useNavigate();
   const remove = useDeleteRecipe();
   const [logging, setLogging] = useState(false);
+  const tips = stripTipsHeading(r.tips);
 
   const onDelete = async () => {
     const ok = await confirmAction({
@@ -166,10 +168,10 @@ function RecipeView({ recipe: r }: { recipe: Recipe }) {
               </ol>
             )}
           </section>
-          {r.tips.trim() && (
+          {tips.trim() && (
             <section className="recipes-section">
               <h2>{t("Notes and tips")}</h2>
-              <Markdown source={r.tips} className="recipes-tips" />
+              <Markdown source={tips} className="recipes-tips" />
             </section>
           )}
         </main>

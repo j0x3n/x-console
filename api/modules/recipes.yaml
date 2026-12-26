@@ -607,8 +607,8 @@ components:
         addSeconds: { type: integer }
     RecipeNutrition:
       type: string
-      description: high_protein 高蛋白、veg_rich 蔬菜多、low_fat 少油、oily 油重、high_carb 主食多、sugary 偏甜
-      enum: [high_protein, veg_rich, low_fat, oily, high_carb, sugary]
+      description: high_protein 高蛋白、veg_rich 蔬菜多、low_fat 少油、oily 油重、high_carb 主食多、sugary 偏甜、high_sodium 高钠、high_fat 高脂。high_fat 和 low_fat 同时给时只保留 high_fat
+      enum: [high_protein, veg_rich, low_fat, oily, high_carb, sugary, high_sodium, high_fat]
     DietGoal:
       type: string
       description: none 不设、lose 减重、gain 增肌、steady 保持

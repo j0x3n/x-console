@@ -39,7 +39,7 @@ import {
   type RecipeTimer,
 } from "./api";
 import { ParseError } from "./ImportDialog";
-import { NUTRITION, NUTRITION_LABELS } from "./pick";
+import { NUTRITION, NUTRITION_LABELS, toggleNutrition } from "./pick";
 import {
   addTag,
   emptyDraft,
@@ -739,13 +739,7 @@ function NutritionPicker({
               type="button"
               className={`recipes-pick${value.includes(n) ? " on" : ""}`}
               aria-pressed={value.includes(n)}
-              onClick={() =>
-                onChange(
-                  value.includes(n)
-                    ? value.filter((x) => x !== n)
-                    : NUTRITION.filter((x) => x === n || value.includes(x)),
-                )
-              }
+              onClick={() => onChange(toggleNutrition(value, n))}
             >
               {t(NUTRITION_LABELS[n])}
             </button>

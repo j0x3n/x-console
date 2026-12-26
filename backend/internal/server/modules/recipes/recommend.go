@@ -126,7 +126,7 @@ func scoreRecipe(in recommendInput, effective string, r api.Recipe) scored {
 				s.reasons = append(s.reasons, joinNames(good)+"，适合减重")
 			}
 		}
-		if len(hasNutrition(r, "oily", "sugary")) > 0 {
+		if len(hasNutrition(r, "oily", "sugary", "high_fat")) > 0 {
 			s.score -= 3 * unit
 		}
 	case string(api.DietGoalGain):

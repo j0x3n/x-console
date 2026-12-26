@@ -9,6 +9,8 @@ export const NUTRITION: RecipeNutrition[] = [
   "oily",
   "high_carb",
   "sugary",
+  "high_sodium",
+  "high_fat",
 ];
 
 /** 营养分类的英文键，中文在 i18n.ts。 */
@@ -19,13 +21,25 @@ export const NUTRITION_LABELS: Record<RecipeNutrition, string> = {
   oily: "Oily",
   high_carb: "Mostly staple food",
   sugary: "Sweet",
+  high_sodium: "High sodium",
+  high_fat: "High fat",
 };
 
-/** 少油、蔬菜多这种用绿色，油重、偏甜用琥珀色，其余不加颜色。 */
+/** 少油、蔬菜多这种用绿色，油重、偏甜、高钠、高脂用琥珀色，其余不加颜色。 */
 export function nutritionTone(n: RecipeNutrition): string {
   if (n === "veg_rich" || n === "low_fat" || n === "high_protein") return "ok";
-  if (n === "oily" || n === "sugary") return "warn";
+  if (["oily", "sugary", "high_sodium", "high_fat"].includes(n)) return "warn";
   return "";
+}
+
+/** 点选或取消一个营养分类。高脂和少油只能选一个。 */
+export function toggleNutrition(
+  value: RecipeNutrition[],
+  n: RecipeNutrition,
+): RecipeNutrition[] {
+  if (value.includes(n)) return value.filter((x) => x !== n);
+  const other = { high_fat: "low_fat", low_fat: "high_fat" }[n as string];
+  return NUTRITION.filter((x) => x === n || (x !== other && value.includes(x)));
 }
 
 export const SLOTS: MealSlot[] = ["breakfast", "lunch", "dinner", "snack"];

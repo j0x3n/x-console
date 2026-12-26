@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -232,7 +233,7 @@ func cleanTags(in []string) []string {
 }
 
 // nutritionKinds are the only values of the nutrition classes (B210).
-var nutritionKinds = []string{"high_protein", "veg_rich", "low_fat", "oily", "high_carb", "sugary"}
+var nutritionKinds = []string{"high_protein", "veg_rich", "low_fat", "oily", "high_carb", "sugary", "high_sodium", "high_fat"}
 
 func isNutrition(v string) bool {
 	for _, k := range nutritionKinds {
@@ -257,7 +258,15 @@ func cleanNutrition(in []string) ([]string, error) {
 		seen[v] = true
 		out = append(out, v)
 	}
-	return out, nil
+	return dropLowFat(out), nil
+}
+
+// dropLowFat keeps high_fat when a dish is marked both ways.
+func dropLowFat(in []string) []string {
+	if !slices.Contains(in, "high_fat") {
+		return in
+	}
+	return slices.DeleteFunc(in, func(v string) bool { return v == "low_fat" })
 }
 
 func validTimerSeconds(label string, t api.RecipeTimer) error {
@@ -289,7 +298,7 @@ func validate(d draft) (draft, error) {
 	if d.totalMinutes != nil && (*d.totalMinutes < 1 || *d.totalMinutes > maxTotalMinutes) {
 		return d, httpx.Invalid("大概用时要在 1 到 10080 分钟之间")
 	}
-	if d.tips, err = cut("备注", d.tips, maxTips); err != nil {
+	if d.tips, err = cut("备注", stripTipsHeading(d.tips), maxTips); err != nil {
 		return d, err
 	}
 	if d.sourceNoteID != nil && *d.sourceNoteID < 1 {

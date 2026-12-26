@@ -7,6 +7,7 @@ import type {
   RecipeTagCount,
 } from "./api";
 import { detectDurations } from "./durations";
+import { onlyTakenOut, stripTipsHeading } from "./rules";
 
 /* 菜谱页面用到的纯逻辑（B209），都有单元测试。 */
 
@@ -59,7 +60,7 @@ export function toDraft(r: RecipeInput | Recipe): Draft {
       timers: (s.timers ?? []).map((t) => ({ ...t })),
       ingredients: [...(s.ingredients ?? [])],
     })),
-    tips: r.tips ?? "",
+    tips: stripTipsHeading(r.tips ?? ""),
     tags: [...(r.tags ?? [])],
     sourceNoteId: r.sourceNoteId ?? null,
     sourceUrl: r.sourceUrl ?? "",
@@ -143,7 +144,8 @@ export function move<T>(list: T[], from: number, to: number): T[] {
 }
 
 /**
- * 这一步要加的食材。数据里标了就用标的；没标就按食材名在正文里找。
+ * 这一步要加的食材。数据里标了就用标的；没标就按食材名在正文里找，
+ * 只是捞出、倒掉的不算。
  */
 export function stepIngredients(
   step: RecipeStep,
@@ -156,7 +158,8 @@ export function stepIngredients(
   const out: number[] = [];
   ingredients.forEach((ing, i) => {
     const name = ing.name.trim();
-    if (name && step.text.includes(name)) out.push(i);
+    if (name && step.text.includes(name) && !onlyTakenOut(step.text, name))
+      out.push(i);
   });
   return out;
 }

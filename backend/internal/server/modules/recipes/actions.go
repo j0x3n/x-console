@@ -75,7 +75,8 @@ func (m *Module) registerActions() {
 		Description: "Save a recipe the user gave or asked for. Tidy the text into this structure first. title is required. " +
 			"Ingredients have name, amount (like \"1 汤匙\") and note (like \"切段\"). Steps have text, an optional title, timers " +
 			"(label, seconds, optional maxSeconds when the time is a range) and ingredients (indexes into the ingredient list, from 0). " +
-			"Put other remarks in tips as Markdown. Give 3 to 6 tags such as taste, cuisine and main ingredient.",
+			"Put other remarks in tips as Markdown, also remarks about the whole dish such as 以上调料按口味增减. " +
+			"An ingredient a step only takes out or throws away is not one of its ingredients. Give 3 to 6 tags such as taste, cuisine and main ingredient.",
 		Input:  actions.Schema(recipeInputSchema),
 		Effect: actions.Write,
 		Run: func(ctx context.Context, raw json.RawMessage) (any, error) {

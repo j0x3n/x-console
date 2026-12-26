@@ -49,7 +49,7 @@ var errTooManyRuns = httpx.NewError(http.StatusTooManyRequests, "too_many_reques
 
 var nutritionLabels = map[string]string{
 	"high_protein": "高蛋白", "veg_rich": "蔬菜多", "low_fat": "少油",
-	"oily": "油多", "high_carb": "主食多", "sugary": "糖多",
+	"oily": "油多", "high_carb": "主食多", "sugary": "糖多", "high_sodium": "高钠", "high_fat": "高脂",
 }
 
 var dietGoalLabels = map[api.DietGoal]string{
@@ -74,12 +74,7 @@ const discoverSystem = `你是家常菜谱的搜索整理员。上网找用户�
 - tips 放原文剩下的要点，保留 Markdown。没有就留空。
 - tags 给 3 到 6 个，包括口味、菜系、主料、做法。每个不超过 20 字。
 - nutrition 是营养分类，按食材和用量估，可以多选。只能从下表选：
-  - high_protein：主料是肉、蛋、豆制品、鱼虾
-  - veg_rich：蔬菜占用量的一半以上
-  - low_fat：用油少，不油炸，不用肥肉
-  - oily：用油多、油炸、肥肉多
-  - high_carb：米、面、土豆这类主食占比大
-  - sugary：糖、蜂蜜用得多
+` + nutritionTable + `
   拿不准的不选。
 - servings、totalMinutes 照原文，没写的字符串留空、用时写 null。
 - 用中文。原文是外文的，翻译成中文。`
